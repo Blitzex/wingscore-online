@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Dices, Play, X } from 'lucide-react';
 import { BirdAvatar } from '../../components/BirdAvatar';
 import { ES_STRINGS } from '../../i18n/es';
@@ -46,6 +46,13 @@ export const NewMatchSetupModal: React.FC<NewMatchSetupModalProps> = ({
     playerCount > 0 ? Math.floor(Math.random() * playerCount) : 0
   );
 
+  // Keep end-of-round board valid whenever player count changes (e.g. Duet only for 2 players)
+  useEffect(() => {
+    if (!allowedEndTypes.includes(endOfRoundType)) {
+      setEndOfRoundType(allowedEndTypes[0] ?? 'MAJORITY_OF_TARGETED_ITEM');
+    }
+  }, [allowedEndTypes, endOfRoundType]);
+
   if (!open || playerCount === 0) return null;
 
   const isFlock = isFlockModeForPlayerCount(playerCount);
@@ -76,7 +83,7 @@ export const NewMatchSetupModal: React.FC<NewMatchSetupModalProps> = ({
       aria-modal="true"
       aria-label="Configurar nueva partida"
     >
-      <div className="w-full max-w-md ws-card overflow-hidden flex flex-col max-h-[92vh]">
+      <div className="w-full max-w-md ws-card overflow-hidden flex flex-col max-h-[88dvh]">
         <div className="ws-header px-5 py-4 flex items-center justify-between">
           <div>
             <h2 className="text-base font-black">Jugador inicial y expansiones</h2>
@@ -192,7 +199,10 @@ export const NewMatchSetupModal: React.FC<NewMatchSetupModalProps> = ({
           </div>
         </div>
 
-        <div className="px-5 py-3.5 border-t border-[var(--ws-border)] bg-[var(--ws-surface-muted)] flex gap-2">
+        <div
+          className="px-5 py-3.5 border-t border-[var(--ws-border)] bg-[var(--ws-surface-muted)] flex gap-2"
+          style={{ paddingBottom: 'max(0.875rem, env(safe-area-inset-bottom, 0px))' }}
+        >
           <button
             type="button"
             onClick={onClose}

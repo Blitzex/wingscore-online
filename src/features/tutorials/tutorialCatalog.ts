@@ -35,7 +35,7 @@ export const SECTION_TUTORIALS: readonly SectionTutorialDef[] = [
     sectionId: 'home',
     title: 'Inicio y Perfiles del Grupo',
     subtitle: 'Selección de jugadores, cuentas vinculadas, perfiles ocultos y partidas en vivo',
-    version: '1.0.6',
+    version: '1.0.8',
     steps: [
       {
         id: 'home-global-base',
@@ -61,6 +61,12 @@ export const SECTION_TUTORIALS: readonly SectionTutorialDef[] = [
         title: 'Ocultar perfiles que no usas',
         body: 'Si en el grupo global aparecen perfiles con los que no sueles jugar (tengan cuenta vinculada o no), pulsa «Ocultar» arriba de la cuadrícula y toca los que quieras esconder de tu lista.',
         highlightTip: 'Es solo visual en tu móvil: no borra sus partidas ni oculta nada a los demás. Puedes desocultarlos en Ajustes → Perfiles ocultos.',
+      },
+      {
+        id: 'home-share-app',
+        sinceVersion: '1.0.8',
+        title: 'Compartir la app con amigos',
+        body: 'Pulsa el botón de compartir arriba a la derecha para enviar o copiar en un toque los enlaces oficiales de WingScore Online para Android e iPhone (con opción de incluir el código privado del grupo).',
       },
     ],
   },

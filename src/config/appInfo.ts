@@ -6,6 +6,8 @@ export interface AppInfoConfig {
   releaseDate: string;
   repoSlug: string;
   releasesUrl: string;
+  latestReleaseUrl: string;
+  iosPwaUrl: string;
   showDeveloperCredits: boolean;
   developer: {
     name: string;
@@ -16,11 +18,13 @@ export interface AppInfoConfig {
 export const APP_INFO: AppInfoConfig = {
   appName: 'WingScore Online',
   shortName: 'WingScore',
-  versionName: '1.0.7',
-  versionCode: 8,
+  versionName: '1.0.8',
+  versionCode: 9,
   releaseDate: '2026-12-14',
   repoSlug: 'Blitzex/wingscore-online',
   releasesUrl: 'https://github.com/Blitzex/wingscore-online/releases',
+  latestReleaseUrl: 'https://github.com/Blitzex/wingscore-online/releases/latest',
+  iosPwaUrl: 'https://blitzex.github.io/wingscore-online/',
   showDeveloperCredits: false,
   developer: {
     name: 'Blitzex',

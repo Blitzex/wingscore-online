@@ -4,8 +4,8 @@ import {
   Home,
   Radio,
   Settings,
+  Share2,
   Trophy,
-  Upload,
   Wifi,
   WifiOff,
 } from 'lucide-react';
@@ -52,6 +52,7 @@ import {
   type RemoteUpdateInfo,
 } from './services/updaterService';
 import { UpdateChangelogModal } from './components/UpdateChangelogModal';
+import { ShareAppModal } from './components/ShareAppModal';
 import {
   markTutorialCompleted,
   resolveTutorialForSection,
@@ -107,6 +108,7 @@ export const App: React.FC = () => {
   const [editingSavedMatchId, setEditingSavedMatchId] = useState<string | null>(null);
   const [showImportModal, setShowImportModal] = useState(false);
   const [showAdminModal, setShowAdminModal] = useState(false);
+  const [showShareModal, setShowShareModal] = useState(false);
   const [activeTutorial, setActiveTutorial] = useState<ActiveTutorialResolution | null>(null);
   const [connState, setConnState] = useState<SyncConnectionState>('offline');
   const [connMsg, setConnMsg] = useState('Sincronizando...');
@@ -132,12 +134,15 @@ export const App: React.FC = () => {
     return () => clearTimeout(t);
   }, [toast]);
 
-  // 1. Hydrate local persisted state on startup
+  // 1. Hydrate local persisted state on startup (pre-select own profile so Nueva partida works immediately)
   useEffect(() => {
     let mounted = true;
     void loadPersistedState().then((loaded) => {
       if (!mounted) return;
       setState(loaded);
+      if (loaded.localAccount?.profileId) {
+        setSelectedPlayerIds([loaded.localAccount.profileId]);
+      }
       setHydrated(true);
     });
     return () => {
@@ -424,6 +429,10 @@ export const App: React.FC = () => {
         setUpdateModalOpen(false);
         return true;
       }
+      if (showShareModal) {
+        setShowShareModal(false);
+        return true;
+      }
       if (showImportModal) {
         setShowImportModal(false);
         return true;
@@ -455,6 +464,7 @@ export const App: React.FC = () => {
     updateModalOpen,
     showImportModal,
     showAdminModal,
+    showShareModal,
     showNewMatchSetup,
     activeLiveMatchId,
     activeTab,
@@ -687,12 +697,33 @@ export const App: React.FC = () => {
     });
   };
 
+  // Keep only valid existing profile IDs in current match selection
+  const validSelectedPlayers = useMemo(
+    () =>
+      selectedPlayerIds
+        .map((id) => state.profiles[id])
+        .filter((p): p is PlayerProfile => Boolean(p)),
+    [selectedPlayerIds, state.profiles]
+  );
+
+  const handleOpenNewMatchSetup = useCallback(() => {
+    if (validSelectedPlayers.length === 0) {
+      showToast('Toca primero al menos 1 jugador de la cuadrícula para empezar una partida.');
+      return;
+    }
+    setShowNewMatchSetup(true);
+  }, [validSelectedPlayers.length, showToast]);
+
   const handleStartLiveMatch = (expansions: MatchExpansionsConfig) => {
-    if (!state.localAccount || selectedPlayerIds.length === 0) return;
+    if (!state.localAccount || validSelectedPlayers.length === 0) {
+      showToast('Selecciona al menos 1 jugador para empezar.');
+      return;
+    }
+    const participantIds = validSelectedPlayers.map((p) => p.id);
     const now = Date.now();
     const matchId = generateStableId('match');
     const draftScores: Record<string, DraftPlayerScoreInput> = {};
-    for (const pid of selectedPlayerIds) {
+    for (const pid of participantIds) {
       draftScores[pid] = createEmptyDraftScore();
     }
 
@@ -702,7 +733,7 @@ export const App: React.FC = () => {
       activeRecorderProfileId: state.localAccount.profileId,
       startedAt: new Date(now).toISOString().slice(0, 19),
       expansions,
-      participantIds: [...selectedPlayerIds],
+      participantIds,
       draftScores,
       status: 'active',
       revision: 1,
@@ -1100,7 +1131,8 @@ export const App: React.FC = () => {
     );
   }
 
-  const activeLiveSession = activeLiveMatchId ? state.liveMatches[activeLiveMatchId] : undefined;
+  const rawActiveLive = activeLiveMatchId ? state.liveMatches[activeLiveMatchId] : undefined;
+  const activeLiveSession = rawActiveLive && rawActiveLive.status === 'active' ? rawActiveLive : undefined;
   const liveCount = Object.values(state.liveMatches).filter((s) => s.status === 'active').length;
 
   return (
@@ -1137,12 +1169,12 @@ export const App: React.FC = () => {
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={() => setShowImportModal(true)}
+              onClick={() => setShowShareModal(true)}
               className="p-2 rounded-xl bg-white/15 hover:bg-white/25 transition"
-              title="Importar backup .db / .json"
-              aria-label="Importar backup"
+              title="Compartir app (Android e iPhone)"
+              aria-label="Compartir app"
             >
-              <Upload className="w-4 h-4" />
+              <Share2 className="w-4 h-4" />
             </button>
           </div>
         </div>
@@ -1182,12 +1214,12 @@ export const App: React.FC = () => {
               liveMatches={state.liveMatches}
               currentProfileId={state.localAccount.profileId}
               isAdmin={state.localAccount.isAdmin}
-              selectedPlayerIds={selectedPlayerIds}
+              selectedPlayerIds={validSelectedPlayers.map((p) => p.id)}
               hiddenProfileIds={state.settings.hiddenProfileIds}
               onToggleSelectPlayer={handleToggleSelectPlayer}
               onHideProfile={handleHideProfile}
               onOpenSettings={() => setActiveTab('settings')}
-              onStartSetup={() => setShowNewMatchSetup(true)}
+              onStartSetup={handleOpenNewMatchSetup}
               onJoinLiveMatch={(id) => {
                 setEditingSavedMatchId(null);
                 setActiveLiveMatchId(id);
@@ -1282,17 +1314,17 @@ export const App: React.FC = () => {
       )}
 
       {/* Modals */}
-      <NewMatchSetupModal
-        open={showNewMatchSetup}
-        selectedPlayers={selectedPlayerIds
-          .map((id) => state.profiles[id])
-          .filter((p): p is PlayerProfile => Boolean(p))}
-        defaultOceania={state.settings.defaultOceania}
-        defaultAmericas={state.settings.defaultAmericas}
-        defaultEndOfRoundType={state.settings.defaultEndOfRoundType}
-        onStartMatch={handleStartLiveMatch}
-        onClose={() => setShowNewMatchSetup(false)}
-      />
+      {showNewMatchSetup && validSelectedPlayers.length > 0 && (
+        <NewMatchSetupModal
+          open={showNewMatchSetup}
+          selectedPlayers={validSelectedPlayers}
+          defaultOceania={state.settings.defaultOceania}
+          defaultAmericas={state.settings.defaultAmericas}
+          defaultEndOfRoundType={state.settings.defaultEndOfRoundType}
+          onStartMatch={handleStartLiveMatch}
+          onClose={() => setShowNewMatchSetup(false)}
+        />
+      )}
 
       <Suspense fallback={null}>
         {showImportModal && (
@@ -1372,6 +1404,13 @@ export const App: React.FC = () => {
           }
           setActiveTutorial(null);
         }}
+      />
+
+      <ShareAppModal
+        open={showShareModal}
+        inviteCode={state.groupConfig.inviteCode}
+        onToast={showToast}
+        onClose={() => setShowShareModal(false)}
       />
 
       <UpdateChangelogModal

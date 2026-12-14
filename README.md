@@ -4,6 +4,10 @@ Aplicación móvil Android (Capacitor + React + TypeScript + Java) y PWA instala
 
 ## Novedades
 
+### v1.0.8 (Botón compartir app, auto-selección de perfil y modal fresco)
+- **Compartir app en cabecera:** sustituido el botón superior derecho por el acceso directo para compartir los enlaces oficiales de Android e iPhone (con copia rápida y casilla opcional para incluir el código del grupo).
+- **Inicio y Nueva partida:** tu perfil se preselecciona automáticamente en cada arranque de la app, pulsar *Nueva partida* con 0 jugadores muestra un aviso claro y el modal se monta fresco en cada apertura.
+
 ### v1.0.7 (Borrado seguro y sincronizado de partidas en curso y guardadas)
 - **Partidas en curso:** botón de borrado con confirmación desde el aviso en Inicio y desde la hoja de puntuación, cancelando la sesión en directo para todos los participantes.
 - **Partidas guardadas:** opción *Borrar partida* en el Historial con modal de confirmación de seguridad, marca sincronizada (*tombstone*) que evita reapariciones al reconectar y recálculo automático de estadísticas.

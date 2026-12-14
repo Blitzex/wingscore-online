@@ -126,9 +126,10 @@ export const HomePanel: React.FC<HomePanelProps> = ({
             </div>
             <button
               type="button"
-              disabled={!canStart}
               onClick={onStartSetup}
-              className="px-4 py-2.5 rounded-2xl ws-btn-primary text-xs font-black inline-flex items-center gap-1.5 shadow-lg disabled:opacity-45 shrink-0"
+              className={`px-4 py-2.5 rounded-2xl ws-btn-primary text-xs font-black inline-flex items-center gap-1.5 shadow-lg shrink-0 ${
+                !canStart ? 'opacity-65' : ''
+              }`}
             >
               <Play className="w-4 h-4 fill-current" />
               Nueva partida

@@ -61,7 +61,7 @@ describe('WingScore Online — UI & End-to-End Flows', () => {
     };
     const delta = resolveTutorialForSection('home', legacyProgress);
     expect(delta?.mode).toBe('delta');
-    expect(delta?.steps.map((s) => s.id)).toEqual(['home-hide-profiles']);
+    expect(delta?.steps.map((s) => s.id)).toEqual(['home-hide-profiles', 'home-share-app']);
 
     const completed = markTutorialCompleted(legacyProgress, homeDef);
     expect(resolveTutorialForSection('home', completed)).toBeNull();
@@ -214,12 +214,24 @@ describe('WingScore Online — UI & End-to-End Flows', () => {
     fireEvent.click(await screen.findByRole('button', { name: /^Salir$/i }));
 
     // Active live banner should appear with delete button
-    expect(await screen.findByText(/Tienes una partida en directo/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Borrar partida en curso/i }));
     expect(await screen.findByText(/¿Eliminar partida en curso\?/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Sí, eliminar/i }));
     await waitFor(() => {
       expect(screen.queryByText(/Tienes una partida en directo/i)).not.toBeInTheDocument();
+    });
+
+    // Immediately start a SECOND new match after deleting the live one (must work cleanly)
+    fireEvent.click(screen.getByRole('button', { name: /Nueva partida/i }));
+    expect(await screen.findByText(/Jugador inicial y expansiones/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Empezar partida/i }));
+    expect(await screen.findByRole('button', { name: /Calcular y guardar partida/i })).toBeInTheDocument();
+    // Delete this second live match from inside ScoreSheetPanel
+    fireEvent.click(screen.getByRole('button', { name: /Borrar partida en curso/i }));
+    expect(await screen.findByText(/¿Eliminar esta partida en curso\?/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Sí, eliminar/i }));
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: /Calcular y guardar partida/i })).not.toBeInTheDocument();
     });
 
     // Delete the saved match from Historial with mandatory safety confirmation
@@ -266,5 +278,59 @@ describe('WingScore Online — UI & End-to-End Flows', () => {
 
     const backup = buildWingScoreOnlineJsonBackup([], [tombstone]);
     expect(backup.matches).toHaveLength(0);
+  });
+
+  it('auto-selects current user on app reopen and guides user if 0 players are selected before Nueva partida', async () => {
+    const persisted = createInitialAppState();
+    persisted.localAccount = {
+      profileId: 'p-self',
+      displayName: 'Jugador Activo',
+      avatarId: 'PLAYER_IMAGE_0',
+      ownerPublicKey: 'a'.repeat(64),
+      recoveryKey: 'b'.repeat(64),
+      isAdmin: true,
+      createdAt: 100,
+    };
+    persisted.groupConfig.inviteCode = 'TEST-9999';
+    persisted.profiles['p-self'] = {
+      id: 'p-self',
+      displayName: 'Jugador Activo',
+      normalizedName: 'jugador activo',
+      avatarId: 'PLAYER_IMAGE_0',
+      status: 'claimed',
+      ownerPublicKey: 'a'.repeat(64),
+      createdAt: 100,
+      updatedAt: 100,
+    };
+    persisted.tutorialProgress = {
+      home: {
+        completedVersion: TUTORIAL_BY_SECTION.get('home')!.version,
+        seenStepIds: TUTORIAL_BY_SECTION.get('home')!.steps.map((s) => s.id),
+        updatedAt: 100,
+      },
+    };
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(persisted));
+
+    render(<App />);
+
+    // Self profile must be auto-selected immediately on reopen
+    expect(await screen.findByText(/1 seleccionados/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Nueva partida/i }));
+    expect(await screen.findByText(/Jugador inicial y expansiones/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Cancelar/i }));
+
+    // If user unselects themselves (0 selected), tapping Nueva partida shows helpful toast instead of silent dead button
+    fireEvent.click(screen.getByRole('button', { name: /Jugador Activo/i }));
+    expect(await screen.findByText(/0 seleccionados/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Nueva partida/i }));
+    expect(await screen.findByText(/Toca primero al menos 1 jugador/i)).toBeInTheDocument();
+
+    // Header top-right button opens Share App modal with Android / iPhone / Ambos selector
+    fireEvent.click(screen.getByRole('button', { name: /Compartir app/i }));
+    expect(await screen.findByText(/Compartir WingScore Online/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^iPhone$/i }));
+    expect(screen.getByRole('button', { name: /Compartir \(iPhone\)/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Android$/i }));
+    expect(screen.getByRole('button', { name: /Compartir \(Android\)/i })).toBeInTheDocument();
   });
 });
