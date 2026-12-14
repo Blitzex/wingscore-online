@@ -17,8 +17,8 @@ android {
         applicationId "com.wingscoreonline.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 4
-        versionName "1.0.3"
+        versionCode 5
+        versionName "1.0.4"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
@@ -51,7 +51,21 @@ android {
                 storePassword "wingscore2026"
                 keyAlias "wingscore"
                 keyPassword "wingscore2026"
+                enableV1Signing true
+                enableV2Signing true
+                enableV3Signing true
+                enableV4Signing false
             }
+        }
+    }
+
+    packagingOptions {
+        resources {
+            excludes += [
+                'META-INF/*.version',
+                'META-INF/com/android/build/gradle/**',
+                'META-INF/version-control-info.textproto'
+            ]
         }
     }
 

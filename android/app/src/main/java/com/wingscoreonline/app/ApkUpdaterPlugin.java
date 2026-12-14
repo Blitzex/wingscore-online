@@ -148,6 +148,22 @@ public class ApkUpdaterPlugin extends Plugin {
         });
     }
 
+    static boolean isTrustedUpdateHost(String urlStr) {
+        if (urlStr == null || !urlStr.startsWith("https://")) return false;
+        try {
+            String host = new URL(urlStr).getHost();
+            if (host == null) return false;
+            String h = host.toLowerCase(java.util.Locale.ROOT);
+            return h.equals("github.com")
+                || h.equals("raw.githubusercontent.com")
+                || h.equals("objects.githubusercontent.com")
+                || h.equals("release-assets.githubusercontent.com")
+                || h.endsWith(".githubusercontent.com");
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
     @PluginMethod
     public void downloadAndInstall(PluginCall call) {
         if (!BuildConfig.ENABLE_SIDELOAD_UPDATER) {
@@ -163,8 +179,8 @@ public class ApkUpdaterPlugin extends Plugin {
             return;
         }
         final String cleanUrl = apkUrl.trim();
-        if (!cleanUrl.startsWith("https://")) {
-            call.reject("Solo se permiten descargas HTTPS seguras.");
+        if (!isTrustedUpdateHost(cleanUrl)) {
+            call.reject("Solo se permiten descargas HTTPS desde el repositorio oficial en GitHub.");
             return;
         }
 
@@ -207,12 +223,12 @@ public class ApkUpdaterPlugin extends Plugin {
                 }
                 File targetFile = new File(updatesDir, safeFileName);
 
-                // Follow up to 6 HTTPS redirects safely (GitHub Releases CDN)
+                // Follow up to 6 HTTPS redirects safely (strictly within trusted GitHub CDN hosts)
                 String currentUrl = cleanUrl;
                 int redirects = 0;
                 while (redirects < 6) {
-                    if (!currentUrl.startsWith("https://")) {
-                        call.reject("Solo se permiten redirecciones HTTPS seguras.");
+                    if (!isTrustedUpdateHost(currentUrl)) {
+                        call.reject("Solo se permiten redirecciones HTTPS dentro de GitHub.");
                         return;
                     }
                     URL url = new URL(currentUrl);
@@ -291,6 +307,16 @@ public class ApkUpdaterPlugin extends Plugin {
                         call.reject("El enlace no devolvió una APK válida.");
                         return;
                     }
+                }
+
+                // Verify downloaded APK belongs strictly to THIS packageId before launching installer
+                PackageInfo archiveInfo = appCtx.getPackageManager()
+                    .getPackageArchiveInfo(targetFile.getAbsolutePath(), 0);
+                if (archiveInfo == null || !appCtx.getPackageName().equals(archiveInfo.packageName)) {
+                    //noinspection ResultOfMethodCallIgnored
+                    targetFile.delete();
+                    call.reject("La APK descargada no corresponde a WingScore Online.");
+                    return;
                 }
 
                 Uri apkUri = FileProvider.getUriForFile(

@@ -10,7 +10,7 @@ import { decryptGroupSeedFromCiphertext } from '../src/services/groupSeedService
 import { mergeIncomingProfile } from '../src/services/backend/RelayBackendProvider';
 import { claimUnclaimedProfile, createUnclaimedProfile } from '../src/engine/profileMergeEngine';
 
-const SEED_PATH = path.resolve(__dirname, '../public/group-seed.json');
+const SEED_PATH = path.resolve(__dirname, '../dist-apk/group-seed.json');
 
 describe('groupSeedService & groupCrypto — private encrypted initial group seed', () => {
   it('refuses to decrypt the bundled group-seed.json with a wrong invite code', async () => {

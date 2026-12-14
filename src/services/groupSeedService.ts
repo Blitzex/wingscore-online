@@ -7,9 +7,13 @@ export interface DecryptedGroupSeed {
   matches: MatchRecord[];
 }
 
+const REMOTE_GROUP_SEED_URL =
+  'https://raw.githubusercontent.com/Blitzex/wingscore-online/main/dist-apk/group-seed.json';
+
 /**
- * Attempts to decrypt the bundled encrypted initial group seed (`public/group-seed.enc`)
+ * Attempts to decrypt the remote encrypted initial group seed
  * using the AES-256-GCM key derived from the user-entered invite code.
+ * Hosted remotely over HTTPS (never bundled inside the APK assets) so the APK stays 100% clean.
  * - Valid group invite code: returns all initial unclaimed profiles and historical matches.
  * - Any other code: AES-GCM authentication fails cleanly and returns null (starts empty group).
  */
@@ -47,7 +51,7 @@ export async function loadEncryptedGroupSeed(
     return null;
   }
   try {
-    const res = await fetch('/group-seed.json', { cache: 'no-store' });
+    const res = await fetch(`${REMOTE_GROUP_SEED_URL}?t=${Date.now()}`, { cache: 'no-store' });
     if (!res.ok) return null;
     const raw = await res.text();
     let ciphertext = raw.trim();

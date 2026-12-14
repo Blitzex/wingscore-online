@@ -14,13 +14,18 @@ export const WINGSCORE_MAX_SUPPORTED_DB_VERSION = 19;
 
 let cachedSqlJs: Promise<SqlJsStatic> | null = null;
 
+const REMOTE_SQL_WASM_URL =
+  'https://cdn.jsdelivr.net/npm/sql.js@1.17.0/dist/sql-wasm.wasm';
+
 async function getSqlJs(wasmBinary?: Uint8Array): Promise<SqlJsStatic> {
   if (wasmBinary) {
     return initSqlJs({ wasmBinary: wasmBinary.buffer as ArrayBuffer });
   }
   if (!cachedSqlJs) {
+    // Loaded strictly on-demand over HTTPS when a user imports a legacy .db file
+    // (keeps the Android APK free of bundled compiled .wasm binaries)
     cachedSqlJs = initSqlJs({
-      locateFile: () => '/sql-wasm.wasm',
+      locateFile: () => REMOTE_SQL_WASM_URL,
     });
   }
   return cachedSqlJs;

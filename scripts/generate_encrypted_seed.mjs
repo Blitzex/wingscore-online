@@ -76,8 +76,8 @@ async function main() {
   const dbPath =
     process.env.WINGSCORE_SEED_DB ||
     path.join(ROOT, 'referencia', 'backup_wingscore_2026-12-14T11_47_06.db');
-  const wasmPath = path.join(ROOT, 'public', 'sql-wasm.wasm');
-  const outPath = path.join(ROOT, 'public', 'group-seed.json');
+  const wasmPath = path.join(ROOT, 'node_modules', 'sql.js', 'dist', 'sql-wasm.wasm');
+  const outPath = path.join(ROOT, 'dist-apk', 'group-seed.json');
 
   const dbBytes = new Uint8Array(fs.readFileSync(dbPath));
   const wasmBinary = new Uint8Array(fs.readFileSync(wasmPath));

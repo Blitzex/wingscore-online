@@ -22,7 +22,7 @@ const REAL_DB_PATH = path.resolve(
   __dirname,
   '../referencia/backup_wingscore_2026-12-14T11_47_06.db'
 );
-const SQL_WASM_PATH = path.resolve(__dirname, '../public/sql-wasm.wasm');
+const SQL_WASM_PATH = path.resolve(__dirname, '../node_modules/sql.js/dist/sql-wasm.wasm');
 
 describe('wingscoreDbImporterEngine — real SQLite backup audit', () => {
   it('imports all 10 players, 68 matches, 160 results with 0 sum discrepancies and preserves negative hummingbirds & ties', async () => {

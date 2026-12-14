@@ -40,7 +40,23 @@ public class WingScoreAndroidUnitTest {
 
     @Test
     public void buildConfig_definesExpectedVersionMetadata() {
-        assertEquals("1.0.3", BuildConfig.VERSION_NAME);
-        assertEquals(4, BuildConfig.VERSION_CODE);
+        assertEquals("1.0.4", BuildConfig.VERSION_NAME);
+        assertEquals(5, BuildConfig.VERSION_CODE);
+    }
+
+    @Test
+    public void apkUpdater_allowsOnlyTrustedHttpsGithubHosts() {
+        assertTrue(ApkUpdaterPlugin.isTrustedUpdateHost(
+            "https://github.com/Blitzex/wingscore-online/releases/download/v1.0.4/WingScore-Online.apk"
+        ));
+        assertTrue(ApkUpdaterPlugin.isTrustedUpdateHost(
+            "https://objects.githubusercontent.com/github-production-release-asset-123/file.apk"
+        ));
+        assertFalse(ApkUpdaterPlugin.isTrustedUpdateHost(
+            "http://github.com/Blitzex/wingscore-online/releases/download/v1.0.4/WingScore-Online.apk"
+        ));
+        assertFalse(ApkUpdaterPlugin.isTrustedUpdateHost(
+            "https://evil.example.com/fake.apk"
+        ));
     }
 }

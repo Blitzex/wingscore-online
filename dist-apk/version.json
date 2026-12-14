@@ -1,12 +1,12 @@
 {
-  "versionName": "1.0.3",
-  "versionCode": 4,
-  "apkUrl": "https://github.com/Blitzex/wingscore-online/releases/download/v1.0.3/WingScore-Online.apk",
-  "releaseNotes": "Endurecimiento Android anti falsos positivos de Play Protect, WindowInsets adaptativo, validación de integridad de APK, aislamiento iOS y actualización de la base inicial.",
+  "versionName": "1.0.4",
+  "versionCode": 5,
+  "apkUrl": "https://github.com/Blitzex/wingscore-online/releases/download/v1.0.4/WingScore-Online.apk",
+  "releaseNotes": "Limpieza integral anti falsos positivos de Play Protect: APK sin binarios .wasm ni cargas cifradas empaquetadas en assets, FileProvider restringido a caché interna, firma APK v1/v2/v3 limpia y verificación estricta de dominio y paquete en el actualizador.",
   "highlights": [
-    "Seguridad y firma: ProGuard/R8 (-keep), network_security_config HTTPS estricto, keystore Release propio y semilla en group-seed.json",
-    "Android e iOS: adaptación a barra de 3 botones/recortes (WindowInsets), verificación de integridad de APK, aislamiento iOS y tutorial delta de Ajustes",
-    "Base inicial: perfil depurado conservando intactas todas las partidas y puntuaciones del resto de jugadores"
+    "APK limpia para Play Protect: eliminados los archivos cifrados y binarios .wasm empaquetados en assets (descarga segura bajo demanda por HTTPS cuando se necesitan)",
+    "Seguridad Android reforzada: FileProvider limitado solo a caché interna de actualizaciones, lista blanca de dominios oficiales de GitHub y verificación de paquete antes de instalar",
+    "Firma APK v1+v2+v3 sin entradas META-INF sin firmar, manteniendo el mismo certificado Release para actualizar encima sin desinstalar"
   ],
-  "publishedAt": "2026-12-14T13:25:00Z"
+  "publishedAt": "2026-12-14T18:45:00Z"
 }
