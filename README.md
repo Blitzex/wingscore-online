@@ -4,6 +4,11 @@ Aplicación móvil Android (Capacitor + React + TypeScript + Java, preparada par
 
 ## Novedades
 
+### v1.0.3 (Seguridad Play Protect, paridad Android/iOS y depuración de base inicial)
+- **Seguridad y firma Android:** reglas ProGuard/R8 (`-keep` para clases propias y Capacitor), `network_security_config.xml` HTTPS estricto, eliminación de permisos transitivos (`RECEIVE_BOOT_COMPLETED`/`WAKE_LOCK`), semilla en `group-seed.json` y firma con keystore Release persistente.
+- **Paridad Android e iOS:** adaptación a barras de navegación de 3 botones, gestos, recortes y teclado (`WindowInsetsCompat`), redirecciones HTTPS seguras con verificación de integridad de APK en `ApkUpdaterPlugin`, aislamiento estricto de iOS y paso *delta* de tutorial en Ajustes.
+- **Base inicial:** depurada conservando intactas las 68 partidas y puntuaciones del resto de jugadores.
+
 ### v1.0.2 (Base inicial cifrada y avisos de actualización en segundo plano)
 - **Base inicial cifrada del grupo:** al introducir el código privado del grupo se descifra automáticamente la base inicial (perfiles `unclaimed` + partidas) para sugerir perfiles en *«¿Alguno de estos perfiles eres tú?»*, manteniendo el acceso vacío para terceros.
 - **Actualizaciones automáticas sin abrir la app:** mismo motor dual de TradeSync PG (`JobScheduler` cada 15 min + `AlarmManager` cada 20 min + `MY_PACKAGE_REPLACED` + `version.json` prioritario sin permisos sensibles), modal de novedades con barra de descarga y diagnóstico de notificaciones/batería en Ajustes.

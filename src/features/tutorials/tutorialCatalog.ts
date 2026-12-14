@@ -145,14 +145,20 @@ export const SECTION_TUTORIALS: readonly SectionTutorialDef[] = [
   {
     sectionId: 'settings',
     title: 'Ajustes, Respaldo y Administración',
-    subtitle: 'Temas, copia JSON, actualizaciones y herramientas de grupo',
-    version: '1.0.0',
+    subtitle: 'Temas, copia JSON, actualizaciones OTA y herramientas de grupo',
+    version: '1.0.3',
     steps: [
       {
         id: 'settings-themes-backup',
         sinceVersion: '1.0.0',
         title: 'Temas, copia JSON y tutoriales',
         body: 'Alterna entre el tema Oscuro (WingScore) y el Claro (caja de Wingspan), exporta tu copia de seguridad en JSON en cualquier momento o vuelve a consultar cualquier tutorial.',
+      },
+      {
+        id: 'settings-ota-updates',
+        sinceVersion: '1.0.3',
+        title: 'Avisos automáticos de actualización',
+        body: 'En Android, la app comprueba actualizaciones en segundo plano sin abrirla. Desde esta sección puedes ver el estado de las notificaciones, forzar un chequeo o abrir los ajustes de batería.',
       },
     ],
   },

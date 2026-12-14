@@ -1,12 +1,12 @@
 {
-  "versionName": "1.0.2",
-  "versionCode": 3,
-  "apkUrl": "https://github.com/Blitzex/wingscore-online/releases/download/v1.0.2/WingScore-Online.apk",
-  "releaseNotes": "Base inicial cifrada con sugerencias de perfiles al introducir el código del grupo, avisos automáticos de actualización en segundo plano sin abrir la app y navegación atrás paso a paso.",
+  "versionName": "1.0.3",
+  "versionCode": 4,
+  "apkUrl": "https://github.com/Blitzex/wingscore-online/releases/download/v1.0.3/WingScore-Online.apk",
+  "releaseNotes": "Endurecimiento Android anti falsos positivos de Play Protect, WindowInsets adaptativo, validación de integridad de APK, aislamiento iOS y actualización de la base inicial.",
   "highlights": [
-    "Semilla inicial cifrada (AES-256-GCM): al introducir el código privado del grupo aparecen los 11 perfiles y 68 partidas base en «¿Alguno de estos perfiles eres tú?»",
-    "Actualizaciones automáticas con notificación en segundo plano sin abrir la app (JobScheduler + AlarmManager + version.json prioritario), modal de novedades y diagnóstico en Ajustes",
-    "Navegación atrás paso a paso en Android con aviso de doble toque en Inicio"
+    "Seguridad y firma: ProGuard/R8 (-keep), network_security_config HTTPS estricto, keystore Release propio y semilla en group-seed.json",
+    "Android e iOS: adaptación a barra de 3 botones/recortes (WindowInsets), verificación de integridad de APK, aislamiento iOS y tutorial delta de Ajustes",
+    "Base inicial: perfil depurado conservando intactas todas las partidas y puntuaciones del resto de jugadores"
   ],
-  "publishedAt": "2026-12-14T13:12:00Z"
+  "publishedAt": "2026-12-14T13:25:00Z"
 }

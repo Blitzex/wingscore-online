@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import {
   getBackgroundUpdaterStatus,
+  isIOSPlatform,
   openAppBatterySettings,
   runBackgroundUpdaterCheckNow,
   type BackgroundUpdaterStatus,
@@ -311,14 +312,16 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           <Shield className="w-4 h-4 text-[var(--ws-primary)]" />
           Herramientas de Administración (Modo Global / Red de seguridad)
         </button>
-        <button
-          type="button"
-          onClick={onCheckUpdate}
-          className="w-full py-2.5 px-4 rounded-xl ws-btn-primary text-xs font-extrabold flex items-center justify-center gap-2"
-        >
-          <RefreshCw className="w-4 h-4" />
-          Comprobar actualizaciones ahora (v{APP_INFO.versionName})
-        </button>
+        {!isIOSPlatform() && (
+          <button
+            type="button"
+            onClick={onCheckUpdate}
+            className="w-full py-2.5 px-4 rounded-xl ws-btn-primary text-xs font-extrabold flex items-center justify-center gap-2"
+          >
+            <RefreshCw className="w-4 h-4" />
+            Comprobar actualizaciones ahora (v{APP_INFO.versionName})
+          </button>
+        )}
 
         {bgStatus && (
           <div className="p-3 rounded-xl ws-card-elevated space-y-2 text-[11px]">

@@ -47,9 +47,14 @@ export async function loadEncryptedGroupSeed(
     return null;
   }
   try {
-    const res = await fetch('/group-seed.enc', { cache: 'no-store' });
+    const res = await fetch('/group-seed.json', { cache: 'no-store' });
     if (!res.ok) return null;
-    const ciphertext = await res.text();
+    const raw = await res.text();
+    let ciphertext = raw.trim();
+    if (ciphertext.startsWith('{')) {
+      const parsed = JSON.parse(ciphertext) as { data?: string };
+      ciphertext = typeof parsed.data === 'string' ? parsed.data : '';
+    }
     return decryptGroupSeedFromCiphertext(inviteCode, ciphertext);
   } catch {
     return null;

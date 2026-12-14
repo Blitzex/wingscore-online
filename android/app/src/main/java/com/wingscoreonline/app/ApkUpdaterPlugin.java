@@ -14,6 +14,7 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
@@ -194,21 +195,50 @@ public class ApkUpdaterPlugin extends Plugin {
             : "WingScore-Online-update.apk";
 
         executor.execute(() -> {
+            HttpURLConnection conn = null;
             try {
                 // Rule: always clear previous update cache before downloading
                 cleanUpdateCache(appCtx);
 
                 File updatesDir = new File(appCtx.getCacheDir(), "updates");
-                if (!updatesDir.exists()) {
-                    //noinspection ResultOfMethodCallIgnored
-                    updatesDir.mkdirs();
+                if (!updatesDir.exists() && !updatesDir.mkdirs()) {
+                    call.reject("No se pudo crear la carpeta temporal de actualización.");
+                    return;
                 }
                 File targetFile = new File(updatesDir, safeFileName);
 
-                HttpURLConnection conn = (HttpURLConnection) new URL(cleanUrl).openConnection();
-                conn.setInstanceFollowRedirects(true);
-                conn.setConnectTimeout(15000);
-                conn.setReadTimeout(30000);
+                // Follow up to 6 HTTPS redirects safely (GitHub Releases CDN)
+                String currentUrl = cleanUrl;
+                int redirects = 0;
+                while (redirects < 6) {
+                    if (!currentUrl.startsWith("https://")) {
+                        call.reject("Solo se permiten redirecciones HTTPS seguras.");
+                        return;
+                    }
+                    URL url = new URL(currentUrl);
+                    conn = (HttpURLConnection) url.openConnection();
+                    conn.setInstanceFollowRedirects(false);
+                    conn.setConnectTimeout(15000);
+                    conn.setReadTimeout(30000);
+                    conn.setRequestProperty("User-Agent", "WingScore-Online-Android");
+                    int code = conn.getResponseCode();
+                    if (code == HttpURLConnection.HTTP_MOVED_TEMP
+                        || code == HttpURLConnection.HTTP_MOVED_PERM
+                        || code == HttpURLConnection.HTTP_SEE_OTHER
+                        || code == 307
+                        || code == 308) {
+                        String location = conn.getHeaderField("Location");
+                        conn.disconnect();
+                        if (location == null || location.isEmpty()) {
+                            call.reject("Redirección inválida al descargar la APK.");
+                            return;
+                        }
+                        currentUrl = new URL(url, location).toString();
+                        redirects++;
+                    } else {
+                        break;
+                    }
+                }
 
                 int status = conn.getResponseCode();
                 if (status < 200 || status >= 300) {
@@ -227,19 +257,40 @@ public class ApkUpdaterPlugin extends Plugin {
                     while ((read = in.read(buffer)) != -1) {
                         out.write(buffer, 0, read);
                         downloaded += read;
-                        int pct = totalBytes > 0 ? (int) ((downloaded * 100L) / totalBytes) : 0;
-                        if (pct != lastPercent) {
-                            lastPercent = pct;
-                            JSObject ev = new JSObject();
-                            ev.put("percent", pct);
-                            ev.put("downloadedBytes", downloaded);
-                            ev.put("totalBytes", totalBytes);
-                            notifyListeners("downloadProgress", ev);
+                        if (totalBytes > 0) {
+                            int pct = (int) ((downloaded * 100L) / totalBytes);
+                            if (pct != lastPercent && (pct % 5 == 0 || pct == 100)) {
+                                lastPercent = pct;
+                                JSObject ev = new JSObject();
+                                ev.put("percent", pct);
+                                ev.put("downloadedBytes", downloaded);
+                                ev.put("totalBytes", totalBytes);
+                                notifyListeners("downloadProgress", ev);
+                            }
                         }
                     }
                     out.flush();
-                } finally {
-                    conn.disconnect();
+                }
+
+                // Verify APK is a valid ZIP/APK archive (magic bytes PK\x03\x04) before launching installer
+                if (targetFile.length() < 10240) {
+                    //noinspection ResultOfMethodCallIgnored
+                    targetFile.delete();
+                    call.reject("El archivo descargado es demasiado pequeño o no es una APK válida.");
+                    return;
+                }
+                byte[] header = new byte[4];
+                try (FileInputStream fis = new FileInputStream(targetFile)) {
+                    if (fis.read(header) != 4
+                        || header[0] != 0x50
+                        || header[1] != 0x4B
+                        || header[2] != 0x03
+                        || header[3] != 0x04) {
+                        //noinspection ResultOfMethodCallIgnored
+                        targetFile.delete();
+                        call.reject("El enlace no devolvió una APK válida.");
+                        return;
+                    }
                 }
 
                 Uri apkUri = FileProvider.getUriForFile(
@@ -261,6 +312,7 @@ public class ApkUpdaterPlugin extends Plugin {
                 call.reject("Error al descargar o instalar la APK: " + e.getMessage());
             } finally {
                 downloading.set(false);
+                if (conn != null) conn.disconnect();
             }
         });
     }

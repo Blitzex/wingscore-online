@@ -25,7 +25,7 @@ const REAL_DB_PATH = path.resolve(
 const SQL_WASM_PATH = path.resolve(__dirname, '../public/sql-wasm.wasm');
 
 describe('wingscoreDbImporterEngine — real SQLite backup audit', () => {
-  it('imports all 11 players, 68 matches, 163 results with 0 sum discrepancies and preserves negative hummingbirds & ties', async () => {
+  it('imports all 10 players, 68 matches, 160 results with 0 sum discrepancies and preserves negative hummingbirds & ties', async () => {
     if (!fs.existsSync(REAL_DB_PATH)) {
       return;
     }
@@ -38,11 +38,11 @@ describe('wingscoreDbImporterEngine — real SQLite backup audit', () => {
 
     const { bundle } = parsed;
     expect(bundle.dbVersion).toBe(19);
-    expect(bundle.players).toHaveLength(11);
+    expect(bundle.players).toHaveLength(10);
     expect(bundle.matches).toHaveLength(68);
 
     const totalParticipantRows = bundle.matches.reduce((acc, m) => acc + m.participants.length, 0);
-    expect(totalParticipantRows).toBe(163);
+    expect(totalParticipantRows).toBe(160);
 
     // Every single participant row matches exact formula
     for (const m of bundle.matches) {
@@ -65,7 +65,7 @@ describe('wingscoreDbImporterEngine — real SQLite backup audit', () => {
 
     // Verify partial matches (deleted WingScore players) preserve original numberOfPlayers
     const partialMatches = bundle.matches.filter((m) => m.participants.length < m.numberOfPlayers);
-    expect(partialMatches).toHaveLength(11);
+    expect(partialMatches).toHaveLength(13);
 
     // Verify standard competition tie placement (2, 2, 4) preserved in match #21
     const match21 = bundle.matches.find((m) => m.sourceMatchId === '21');

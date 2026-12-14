@@ -58,6 +58,18 @@ export const FALLBACK_APP_VERSION: AppVersionInfo = {
   packageName: 'com.wingscoreonline.app',
 };
 
+export function isAndroidNative(): boolean {
+  return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+}
+
+export function isIOSPlatform(): boolean {
+  if (Capacitor.getPlatform() === 'ios') return true;
+  if (typeof navigator !== 'undefined') {
+    return /iPad|iPhone|iPod/.test(navigator.userAgent);
+  }
+  return false;
+}
+
 export function compareVersionNames(a: string, b: string): number {
   const parse = (v: string) =>
     v
@@ -76,7 +88,7 @@ export function compareVersionNames(a: string, b: string): number {
 }
 
 export async function getCurrentAppVersion(): Promise<AppVersionInfo> {
-  if (Capacitor.isNativePlatform()) {
+  if (isAndroidNative()) {
     try {
       return await ApkUpdaterNative.getAppVersion();
     } catch {
@@ -87,7 +99,7 @@ export async function getCurrentAppVersion(): Promise<AppVersionInfo> {
 }
 
 export async function getBackgroundUpdaterStatus(): Promise<BackgroundUpdaterStatus | null> {
-  if (!Capacitor.isNativePlatform()) return null;
+  if (!isAndroidNative()) return null;
   try {
     return await ApkUpdaterNative.getBackgroundUpdaterStatus();
   } catch {
@@ -96,7 +108,7 @@ export async function getBackgroundUpdaterStatus(): Promise<BackgroundUpdaterSta
 }
 
 export async function runBackgroundUpdaterCheckNow(): Promise<BackgroundUpdaterStatus | null> {
-  if (!Capacitor.isNativePlatform()) return null;
+  if (!isAndroidNative()) return null;
   try {
     return await ApkUpdaterNative.runBackgroundCheckNow();
   } catch {
@@ -105,7 +117,7 @@ export async function runBackgroundUpdaterCheckNow(): Promise<BackgroundUpdaterS
 }
 
 export async function openAppBatterySettings(): Promise<boolean> {
-  if (!Capacitor.isNativePlatform()) return false;
+  if (!isAndroidNative()) return false;
   try {
     await ApkUpdaterNative.openAppBatterySettings();
     return true;
@@ -236,7 +248,14 @@ export async function downloadAndInstallApk(
   apkUrl: string,
   onProgress?: (event: DownloadProgressEvent) => void
 ): Promise<{ ok: boolean; status?: string; message: string }> {
-  if (!Capacitor.isNativePlatform()) {
+  if (isIOSPlatform()) {
+    return {
+      ok: false,
+      status: 'ios_unsupported',
+      message: 'Las actualizaciones directas por APK solo están disponibles en Android.',
+    };
+  }
+  if (!isAndroidNative()) {
     if (typeof window !== 'undefined') {
       window.open(apkUrl, '_blank', 'noopener,noreferrer');
     }

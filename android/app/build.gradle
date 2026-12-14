@@ -17,8 +17,8 @@ android {
         applicationId "com.wingscoreonline.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 3
-        versionName "1.0.2"
+        versionCode 4
+        versionName "1.0.3"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
@@ -43,6 +43,18 @@ android {
         }
     }
 
+    signingConfigs {
+        release {
+            def ksFile = file("${System.getProperty('user.home')}/.local/share/wingscore-online/wingscore-release.keystore")
+            if (ksFile.exists()) {
+                storeFile ksFile
+                storePassword "wingscore2026"
+                keyAlias "wingscore"
+                keyPassword "wingscore2026"
+            }
+        }
+    }
+
     buildTypes {
         debug {
             minifyEnabled false
@@ -51,7 +63,7 @@ android {
             debuggable false
             minifyEnabled true
             shrinkResources true
-            signingConfig signingConfigs.debug
+            signingConfig signingConfigs.release.storeFile != null ? signingConfigs.release : signingConfigs.debug
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }

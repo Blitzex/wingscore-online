@@ -10,13 +10,13 @@ import { decryptGroupSeedFromCiphertext } from '../src/services/groupSeedService
 import { mergeIncomingProfile } from '../src/services/backend/RelayBackendProvider';
 import { claimUnclaimedProfile, createUnclaimedProfile } from '../src/engine/profileMergeEngine';
 
-const SEED_PATH = path.resolve(__dirname, '../public/group-seed.enc');
+const SEED_PATH = path.resolve(__dirname, '../public/group-seed.json');
 
 describe('groupSeedService & groupCrypto — private encrypted initial group seed', () => {
-  it('refuses to decrypt the bundled group-seed.enc with a wrong invite code', async () => {
+  it('refuses to decrypt the bundled group-seed.json with a wrong invite code', async () => {
     if (!fs.existsSync(SEED_PATH)) return;
-    const ciphertext = fs.readFileSync(SEED_PATH, 'utf8');
-    const wrong = await decryptGroupSeedFromCiphertext('WRONG-CODE-123', ciphertext);
+    const raw = JSON.parse(fs.readFileSync(SEED_PATH, 'utf8')) as { data: string };
+    const wrong = await decryptGroupSeedFromCiphertext('WRONG-CODE-123', raw.data);
     expect(wrong).toBeNull();
   });
 

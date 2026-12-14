@@ -77,7 +77,7 @@ async function main() {
     process.env.WINGSCORE_SEED_DB ||
     path.join(ROOT, 'referencia', 'backup_wingscore_2026-12-14T11_47_06.db');
   const wasmPath = path.join(ROOT, 'public', 'sql-wasm.wasm');
-  const outPath = path.join(ROOT, 'public', 'group-seed.enc');
+  const outPath = path.join(ROOT, 'public', 'group-seed.json');
 
   const dbBytes = new Uint8Array(fs.readFileSync(dbPath));
   const wasmBinary = new Uint8Array(fs.readFileSync(wasmPath));
@@ -208,9 +208,10 @@ async function main() {
   };
 
   const encryptedB64 = await encryptSeed(inviteCode, seedPayload);
-  fs.writeFileSync(outPath, encryptedB64, 'utf8');
+  const envelope = JSON.stringify({ v: 1, alg: 'AES-256-GCM', data: encryptedB64 });
+  fs.writeFileSync(outPath, envelope, 'utf8');
   console.log(
-    `Generated encrypted seed: ${profiles.length} profiles, ${matches.length} matches -> ${outPath} (${encryptedB64.length} bytes)`
+    `Generated encrypted seed: ${profiles.length} profiles, ${matches.length} matches -> ${outPath} (${envelope.length} bytes)`
   );
 }
 

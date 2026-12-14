@@ -5,11 +5,15 @@ import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.view.View;
 import android.webkit.WebView;
 import android.widget.Toast;
 import androidx.activity.OnBackPressedCallback;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
@@ -22,6 +26,21 @@ public class MainActivity extends BridgeActivity {
             registerPlugin(ApkUpdaterPlugin.class);
         }
         super.onCreate(savedInstanceState);
+
+        // Adapt cleanly to ALL Android navigation modes (3-button nav bar, gesture pill, cutouts & keyboard)
+        View contentView = findViewById(android.R.id.content);
+        if (contentView != null) {
+            ViewCompat.setOnApplyWindowInsetsListener(contentView, (v, windowInsets) -> {
+                Insets sys = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
+                );
+                Insets ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
+                int bottomPad = Math.max(sys.bottom, ime.bottom);
+                v.setPadding(sys.left, sys.top, sys.right, bottomPad);
+                return WindowInsetsCompat.CONSUMED;
+            });
+            ViewCompat.requestApplyInsets(contentView);
+        }
 
         if (BuildConfig.ENABLE_SIDELOAD_UPDATER) {
             ApkUpdaterPlugin.cleanUpdateCache(this);
