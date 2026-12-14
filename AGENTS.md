@@ -33,8 +33,8 @@ These rules are **binding from v1.0.0 and for every future release or agent sess
 - Follow semantic versioning (`versionName` `x.y.z` + monotonic `versionCode`).
 
 ## 5. Automatic Cleanup of Old Builds & Update Caches
-- Every release build must remove previous APKs from `dist-apk/` so only the active `WingScore-Online.apk` and `version.json` remain.
-- `ApkUpdaterPlugin.java` (in `sideload` builds) must clear `cache/updates/` on app startup and immediately before starting any new APK download, and reject concurrent downloads.
+- Every release build must remove previous APKs from `dist-apk/` so only the active `WingScore-Online.apk`, `group-seed.json` (served remotely over HTTPS, never bundled in APK `assets/`), and `version.json` remain.
+- `ApkUpdaterPlugin.java` clears any legacy `cache/updates/` leftovers on app startup and opens official GitHub HTTPS release links in Android's native browser (`openReleaseUrl`) — **never** reintroduce in-app APK downloading, `FileProvider`, or `REQUEST_INSTALL_PACKAGES`.
 
 ## 6. Mandatory Performance, Offline-First & Battery Optimization Gate
 Before every APK build, verify:
@@ -66,5 +66,19 @@ Before every APK build, verify:
 - For every future release after `v1.0.0`, before compiling the APK, explicitly ask the developer (`Blitzex`) which new features should be enabled for all users and which should stay behind Developer/Admin Mode Feature Flags for staging tests.
 
 ## 12. Platform Targets & Distribution Channels
-- **Android APK (`sideload`)** is the primary compilation target (with in-app OTA updater via `version.json` / GitHub Releases).
+- **Android APK (`sideload`)** is the primary compilation target (background update notifications via `UpdateCheckWorker` + `UpdateAlarmReceiver` checking `dist-apk/version.json` → GitHub Releases, opening the verified HTTPS release link in Android's native browser).
 - **Play Store (`playStore` flavor)** and **iOS (`@capacitor/ios` / Safari PWA)** readiness: keep platform-specific native code isolated behind clean service wrappers (`Capacitor.getPlatform()`) so Android remains 100% intact and iOS can be compiled cleanly later with zero domain rewrites.
+
+## 13. Play Protect Hardening & Build Environment (Locked Since v1.0.5 — DO NOT REGRESS)
+The following changes were audited and shipped across `v1.0.3`–`v1.0.5` to eliminate Google Play Protect false positives and **must never be undone**:
+1. **Minimal Android Permissions ONLY:** The compiled APK must declare **only** `android.permission.INTERNET` and `android.permission.POST_NOTIFICATIONS` (plus AndroidX's auto-generated `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`). **NEVER re-add `REQUEST_INSTALL_PACKAGES`, `FileProvider`, `file_paths.xml`, `ACTION_MANAGE_UNKNOWN_APP_SOURCES`, `application/vnd.android.package-archive`, or in-app APK binary downloading** — in a WebView app with a personal Release certificate, those APIs trigger Play Protect's dropper classifier.
+2. **Zero Executable/Encrypted Blobs Inside APK `assets/`:**
+   - **Never** bundle `sql-wasm.wasm` inside `public/` or `assets/` (loaded on-demand from jsDelivr HTTPS in `wingscoreDbImporterEngine.ts` only when importing a `.db` file).
+   - **Never** bundle `group-seed.json` or any `.enc` file inside `public/` or `assets/` (`groupSeedService.ts` fetches `dist-apk/group-seed.json` over HTTPS from GitHub raw only when needed).
+3. **Clean APK Signing & Build Metadata:**
+   - Always sign `Release` builds with the persistent keystore at `~/.local/share/wingscore-online/wingscore-release.keystore` (`v1 + v2 + v3` enabled, `v4` disabled) so updates install seamlessly over `v1.0.3+`.
+   - Keep `vcsInfo { include = false }` inside `buildTypes.release`, `dependenciesInfo { includeInApk = false; includeInBundle = false }`, `allowBackup="false"`, `usesCleartextTraffic="false"`, `network_security_config.xml`, and `proguard-rules.pro` `-keep` rules intact.
+   - Strip transitive `RECEIVE_BOOT_COMPLETED` and `WAKE_LOCK` permissions via `tools:node="remove"`.
+4. **Local JDK 21 Requirement for Gradle:** System default `java` is JDK 27 (unsupported by Gradle 8.11). Always run Gradle with:
+   `JAVA_HOME=/home/linuxbrew/.linuxbrew/opt/openjdk@21 ./gradlew ...`
+5. **Sync & Lifecycle QoL (Shipped in v1.0.5):** Keep immediate local state flush on `visibilitychange` (hidden) / `pagehide`, instant `forceRefresh()` on foreground resume and `online` reconnect, and foreground-only throttled update checks (zero background polling in JS).
