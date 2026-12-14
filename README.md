@@ -1,8 +1,13 @@
 # WingScore Online
 
-Aplicación móvil Android (Capacitor + React + TypeScript + Java, preparada para iOS) 100 % en español para llevar puntuaciones, partidas en directo, importación de backups y clasificaciones avanzadas de **Wingspan**.
+Aplicación móvil Android (Capacitor + React + TypeScript + Java) y PWA instalable para **iPhone / iOS** (`https://blitzex.github.io/wingscore-online/`) 100 % en español para llevar puntuaciones, partidas en directo, importación de backups y clasificaciones avanzadas de **Wingspan**.
 
 ## Novedades
+
+### v1.0.6 (Perfiles ocultos, sincronización reforzada y versión instalable para iPhone)
+- **Perfiles ocultos:** botón «Ocultar» en Inicio, exclusión automática en Clasificaciones (con botón opcional *Ocultos*), sección dedicada *Perfiles ocultos* en Ajustes para mostrar/ocultar cualquier perfil localmente y migración sin pérdidas (`schemaVersion: 2`).
+- **Sincronización de cuentas vinculadas:** re-anuncio automático del perfil propio al conectar con los relays, encolado seguro al completar el registro y bloque *Ya vinculados con cuenta* en la pantalla de alta.
+- **Versión instalable para iPhone (iOS):** PWA offline desplegada automáticamente en GitHub Pages (`manifest.webmanifest`, `sw.js`, `apple-touch-icon.png`, rutas relativas, exportación nativa con iOS Share Sheet, guía de instalación en Safari y tutoriales *delta* específicos por plataforma).
 
 ### v1.0.5 (Permisos mínimos anti Play Protect y mejoras de calidad de vida)
 - **Permisos mínimos para Play Protect:** retirados por completo `REQUEST_INSTALL_PACKAGES`, `FileProvider` y el descargador interno de APK; la app solicita únicamente `INTERNET` y notificaciones opcionales, abriendo las actualizaciones oficiales HTTPS de GitHub en el navegador (manteniendo intactos los avisos automáticos en segundo plano).

@@ -56,9 +56,45 @@ export function isAndroidNative(): boolean {
 export function isIOSPlatform(): boolean {
   if (Capacitor.getPlatform() === 'ios') return true;
   if (typeof navigator !== 'undefined') {
-    return /iPad|iPhone|iPod/.test(navigator.userAgent);
+    if (/iPad|iPhone|iPod/.test(navigator.userAgent)) return true;
+    // Modern iPadOS reports MacIntel with multi-touch screen
+    if (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) return true;
   }
   return false;
+}
+
+export function isStandalonePwa(): boolean {
+  if (Capacitor.isNativePlatform()) return true;
+  if (typeof window === 'undefined') return false;
+  const nav = window.navigator as Navigator & { standalone?: boolean };
+  if (nav.standalone === true) return true;
+  return Boolean(window.matchMedia?.('(display-mode: standalone)').matches);
+}
+
+/**
+ * Forces a clean Service Worker update check and reloads the iOS/Web PWA if a new bundle is ready.
+ * Never wipes localStorage or user account data.
+ */
+export async function refreshPwaForUpdate(): Promise<{ updated: boolean; message: string }> {
+  if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
+    return { updated: false, message: 'Recarga la página en Safari para comprobar la última versión.' };
+  }
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (!reg) {
+      window.location.reload();
+      return { updated: true, message: 'Actualizando WingScore Online...' };
+    }
+    await reg.update();
+    if (reg.waiting) {
+      reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+      window.location.reload();
+      return { updated: true, message: 'Nueva versión aplicada.' };
+    }
+    return { updated: false, message: `Ya tienes la última versión (v${APP_INFO.versionName}).` };
+  } catch {
+    return { updated: false, message: 'No se pudo comprobar en este momento. Inténtalo con conexión.' };
+  }
 }
 
 export function compareVersionNames(a: string, b: string): number {

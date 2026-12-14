@@ -1,12 +1,12 @@
 {
-  "versionName": "1.0.5",
-  "versionCode": 6,
-  "apkUrl": "https://github.com/Blitzex/wingscore-online/releases/download/v1.0.5/WingScore-Online.apk",
-  "releaseNotes": "Solución definitiva para Google Play Protect (retirado el permiso REQUEST_INSTALL_PACKAGES, FileProvider y el descargador interno de APK; las actualizaciones se abren de forma segura en el navegador manteniendo intactos los avisos en segundo plano) y mejoras de calidad de vida en sincronización y guardado.",
+  "versionName": "1.0.6",
+  "versionCode": 7,
+  "apkUrl": "https://github.com/Blitzex/wingscore-online/releases/download/v1.0.6/WingScore-Online.apk",
+  "releaseNotes": "Perfiles ocultos (en Inicio, Estadísticas y Ajustes), mejora de sincronización de cuentas vinculadas y versión instalable PWA para iPhone (iOS) con sincronización en directo.",
   "highlights": [
-    "Solución Play Protect: eliminados REQUEST_INSTALL_PACKAGES, FileProvider y el instalador interno de APK (la app solo pide INTERNET y notificaciones)",
-    "Avisos de actualización intactos: sigue notificando en segundo plano y abre la descarga oficial HTTPS de GitHub en el navegador en 1 toque",
-    "Calidad de vida: refresco inmediato al volver a la app o recuperar red, guardado instantáneo al pasar a segundo plano y cero metadatos VCS sin firmar"
+    "Perfiles ocultos: oculta en tu dispositivo los perfiles del grupo que no usas (con o sin cuenta) y gestiónalos/desocúltalos en Ajustes → Perfiles ocultos",
+    "Sincronización de cuentas: re-anuncio automático del perfil vinculado al conectar y lista de cuentas ya vinculadas en el registro",
+    "Versión instalable para iPhone (iOS): PWA offline en GitHub Pages con iconos, guía de instalación en Safari y tutoriales adaptados"
   ],
-  "publishedAt": "2026-12-14T19:00:00Z"
+  "publishedAt": "2026-12-14T20:52:00Z"
 }

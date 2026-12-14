@@ -6,7 +6,7 @@ import type { PersistedAppState } from '../types/wingscoreTypes';
 import { APP_INFO } from '../config/appInfo';
 
 export const STORAGE_KEY = 'wingscore_online_state_v1';
-export const CURRENT_STATE_SCHEMA_VERSION = 1;
+export const CURRENT_STATE_SCHEMA_VERSION = 2;
 
 /**
  * Creates a completely clean initial state with ZERO hardcoded test players, matches, or group codes.
@@ -36,6 +36,7 @@ export function createInitialAppState(): PersistedAppState {
       updateSourceUrl: APP_INFO.repoSlug,
       backendMode: 'relay',
       customBackendUrl: '',
+      hiddenProfileIds: [],
       featureFlags: {
         showDeveloperCredits: APP_INFO.showDeveloperCredits,
         enableFriendsModePreview: false,
@@ -52,11 +53,24 @@ export function migratePersistedState(raw: Partial<PersistedAppState> | null | u
   const base = createInitialAppState();
   if (!raw || typeof raw !== 'object') return base;
 
+  const localProfileId =
+    raw.localAccount && raw.localAccount.profileId ? raw.localAccount.profileId : null;
+  const rawHidden = Array.isArray(raw.settings?.hiddenProfileIds)
+    ? raw.settings.hiddenProfileIds
+    : [];
+  const hiddenProfileIds = Array.from(
+    new Set(
+      rawHidden.filter(
+        (id): id is string => typeof id === 'string' && id.trim().length > 0 && id !== localProfileId
+      )
+    )
+  );
+
   return {
     ...base,
     ...raw,
     schemaVersion: CURRENT_STATE_SCHEMA_VERSION,
-    localAccount: raw.localAccount && raw.localAccount.profileId ? raw.localAccount : null,
+    localAccount: localProfileId ? raw.localAccount! : null,
     groupConfig: {
       ...base.groupConfig,
       ...(raw.groupConfig ?? {}),
@@ -74,6 +88,7 @@ export function migratePersistedState(raw: Partial<PersistedAppState> | null | u
       ...base.settings,
       ...(raw.settings ?? {}),
       themeMode: raw.settings?.themeMode === 'light' ? 'light' : 'dark',
+      hiddenProfileIds,
       featureFlags: {
         ...base.settings.featureFlags,
         ...(raw.settings?.featureFlags ?? {}),
@@ -85,6 +100,9 @@ export function migratePersistedState(raw: Partial<PersistedAppState> | null | u
 
 export async function loadPersistedState(): Promise<PersistedAppState> {
   try {
+    if (!Capacitor.isNativePlatform() && typeof navigator !== 'undefined' && navigator.storage?.persist) {
+      void navigator.storage.persist().catch(() => {});
+    }
     let raw: string | null = null;
     if (Capacitor.isNativePlatform()) {
       const res = await Preferences.get({ key: STORAGE_KEY });
@@ -164,6 +182,27 @@ export async function shareTextOrFile(title: string, text: string): Promise<bool
 export function triggerJsonDownload(fileName: string, content: string): void {
   if (typeof document === 'undefined') return;
   const blob = new Blob([content], { type: 'application/json;charset=utf-8' });
+
+  // On iOS Safari / standalone PWA, prefer Web Share API with File so users can tap "Guardar en Archivos"
+  if (
+    typeof navigator !== 'undefined' &&
+    typeof File !== 'undefined' &&
+    typeof navigator.share === 'function' &&
+    /iPad|iPhone|iPod/.test(navigator.userAgent)
+  ) {
+    try {
+      const file = new File([blob], fileName, { type: 'application/json' });
+      if (typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
+        void navigator.share({ title: fileName, files: [file] }).catch(() => {
+          // user dismissed share sheet
+        });
+        return;
+      }
+    } catch {
+      // fall through to standard anchor download
+    }
+  }
+
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

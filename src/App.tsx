@@ -10,6 +10,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { BirdAvatar } from './components/BirdAvatar';
+import { IosInstallBanner } from './components/IosInstallBanner';
 import { ES_STRINGS } from './i18n/es';
 import {
   createInitialAppState,
@@ -45,6 +46,7 @@ import {
   checkForAppUpdate,
   downloadAndInstallApk,
   FALLBACK_APP_VERSION,
+  isIOSPlatform,
   type AppVersionInfo,
   type DownloadProgressEvent,
   type RemoteUpdateInfo,
@@ -194,13 +196,24 @@ export const App: React.FC = () => {
       syncHandleRef.current = null;
     }
 
+    let selfAnnouncedForSession = false;
+
     const handle = relayBackendProvider.createGroupSync(inviteCode, memberId, {
       onStatusChange: (status, message) => {
         setConnState(status);
         setConnMsg(message);
         if (status === 'connected') {
-          // Flush pending offline mutations
           const current = stateRef.current;
+          // Ensure our own claimed profile is always announced once per sync session
+          // so other members (e.g. new signups) immediately see it as claimed & locked.
+          if (!selfAnnouncedForSession && current.localAccount) {
+            const ownProfile = current.profiles[current.localAccount.profileId];
+            if (ownProfile && ownProfile.status === 'claimed') {
+              selfAnnouncedForSession = true;
+              void handle.publishProfile(ownProfile);
+            }
+          }
+          // Flush pending offline mutations
           if (current.pendingSyncQueue.length > 0) {
             const profilesToPush: PlayerProfile[] = [];
             const matchesToPush: MatchRecord[] = [];
@@ -335,7 +348,9 @@ export const App: React.FC = () => {
   const openTutorialManually = useCallback((sectionId: TutorialSectionId) => {
     const def = TUTORIAL_BY_SECTION.get(sectionId);
     if (def) {
-      setActiveTutorial({ mode: 'full', tutorial: def, steps: def.steps });
+      const platform = isIOSPlatform() ? 'ios' : 'android';
+      const steps = def.steps.filter((s) => !s.platform || s.platform === platform);
+      setActiveTutorial({ mode: 'full', tutorial: def, steps });
     }
   }, []);
 
@@ -348,9 +363,9 @@ export const App: React.FC = () => {
     }
   }, [hydrated, state.localAccount, activeTab, activeLiveMatchId, triggerTutorialIfNeeded]);
 
-  // 5b. Silent automatic update check on startup, foreground resume & reconnect (zero background polling)
+  // 5b. Silent automatic update check on startup, foreground resume & reconnect (Android/Desktop APK channel; iOS updates via PWA SW)
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || isIOSPlatform()) return;
     if (
       typeof import.meta !== 'undefined' &&
       (import.meta as unknown as { env?: { MODE?: string } }).env?.MODE === 'test'
@@ -569,6 +584,21 @@ export const App: React.FC = () => {
         adminPublicKey: prev.groupConfig.adminPublicKey ?? (finalAccount.isAdmin ? finalAccount.ownerPublicKey : undefined),
       },
       profiles: nextProfiles,
+      settings: {
+        ...prev.settings,
+        hiddenProfileIds: prev.settings.hiddenProfileIds.filter((id) => id !== finalProfile.id),
+      },
+      // Queue directly in state so the authenticated relay handle started by useEffect
+      // always flushes the claimed profile on open (zero race condition on socket restart).
+      pendingSyncQueue: [
+        ...prev.pendingSyncQueue,
+        {
+          id: generateStableId('mut'),
+          kind: 'upsert_profile',
+          entityId: finalProfile.id,
+          createdAt: Date.now(),
+        },
+      ],
     }));
 
     setSelectedPlayerIds([finalProfile.id]);
@@ -583,6 +613,55 @@ export const App: React.FC = () => {
         : `¡Cuenta creada como ${finalProfile.displayName}!`
     );
   };
+
+  const handleHideProfile = useCallback(
+    (profileId: string) => {
+      if (stateRef.current.localAccount?.profileId === profileId) {
+        showToast('No puedes ocultar tu propio perfil.');
+        return;
+      }
+      const targetName = stateRef.current.profiles[profileId]?.displayName ?? 'Jugador';
+      setState((prev) => {
+        if (prev.settings.hiddenProfileIds.includes(profileId)) return prev;
+        return {
+          ...prev,
+          settings: {
+            ...prev.settings,
+            hiddenProfileIds: [...prev.settings.hiddenProfileIds, profileId],
+          },
+        };
+      });
+      setSelectedPlayerIds((prev) => prev.filter((id) => id !== profileId));
+      showToast(`Perfil «${targetName}» ocultado. Puedes mostrarlo en Ajustes → Perfiles ocultos.`);
+    },
+    [showToast]
+  );
+
+  const handleUnhideProfile = useCallback(
+    (profileId: string) => {
+      const targetName = stateRef.current.profiles[profileId]?.displayName ?? 'Jugador';
+      setState((prev) => ({
+        ...prev,
+        settings: {
+          ...prev.settings,
+          hiddenProfileIds: prev.settings.hiddenProfileIds.filter((id) => id !== profileId),
+        },
+      }));
+      showToast(`Perfil «${targetName}» visible de nuevo.`);
+    },
+    [showToast]
+  );
+
+  const handleUnhideAllProfiles = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        hiddenProfileIds: [],
+      },
+    }));
+    showToast('Todos los perfiles ocultos vuelven a estar visibles.');
+  }, [showToast]);
 
   const handleToggleSelectPlayer = (pid: string) => {
     setSelectedPlayerIds((prev) => {
@@ -905,12 +984,20 @@ export const App: React.FC = () => {
           matches={state.matches}
           connectionMessage={connMsg}
           onRefreshGroup={(code) => {
-            setState((prev) => ({
-              ...prev,
-              groupConfig: { ...prev.groupConfig, inviteCode: code },
-            }));
-            void applyEncryptedSeedIfMatching(code);
-            startGroupSync(code, 'signup-probe');
+            const alreadySame = stateRef.current.groupConfig.inviteCode === code;
+            if (!alreadySame) {
+              setState((prev) => ({
+                ...prev,
+                groupConfig: { ...prev.groupConfig, inviteCode: code },
+              }));
+            } else {
+              void applyEncryptedSeedIfMatching(code);
+              if (syncHandleRef.current) {
+                syncHandleRef.current.forceRefresh();
+              } else {
+                startGroupSync(code, 'signup-probe');
+              }
+            }
           }}
           onCompleteSignup={handleCompleteSignup}
         />
@@ -972,7 +1059,8 @@ export const App: React.FC = () => {
       </header>
 
       {/* Main content */}
-      <main className="flex-1 max-w-2xl w-full mx-auto px-3.5 py-4">
+      <main className="flex-1 max-w-2xl w-full mx-auto px-3.5 py-4 space-y-3">
+        <IosInstallBanner />
         <Suspense
           fallback={
             <div className="py-12 text-center text-xs font-bold text-[var(--ws-text-muted)]">
@@ -1002,7 +1090,10 @@ export const App: React.FC = () => {
               liveMatches={state.liveMatches}
               currentProfileId={state.localAccount.profileId}
               selectedPlayerIds={selectedPlayerIds}
+              hiddenProfileIds={state.settings.hiddenProfileIds}
               onToggleSelectPlayer={handleToggleSelectPlayer}
+              onHideProfile={handleHideProfile}
+              onOpenSettings={() => setActiveTab('settings')}
               onStartSetup={() => setShowNewMatchSetup(true)}
               onJoinLiveMatch={(id) => {
                 setEditingSavedMatchId(null);
@@ -1020,12 +1111,17 @@ export const App: React.FC = () => {
               onEditMatch={handleEditSavedMatch}
             />
           ) : activeTab === 'stats' ? (
-            <StatsAndRankingsPanel matches={visibleMatchesList} profiles={state.profiles} />
+            <StatsAndRankingsPanel
+              matches={visibleMatchesList}
+              profiles={state.profiles}
+              hiddenProfileIds={state.settings.hiddenProfileIds}
+            />
           ) : (
             <SettingsPanel
               account={state.localAccount}
               groupConfig={state.groupConfig}
               settings={state.settings}
+              profiles={state.profiles}
               pendingSyncCount={state.pendingSyncQueue.length}
               connectionMessage={connMsg}
               onUpdateAccountIdentity={handleUpdateAccountIdentity}
@@ -1035,6 +1131,9 @@ export const App: React.FC = () => {
                   settings: { ...prev.settings, themeMode: mode },
                 }))
               }
+              onHideProfile={handleHideProfile}
+              onUnhideProfile={handleUnhideProfile}
+              onUnhideAllProfiles={handleUnhideAllProfiles}
               onOpenImport={() => setShowImportModal(true)}
               onExportJsonBackup={handleExportJsonBackup}
               onOpenAdmin={() => setShowAdminModal(true)}

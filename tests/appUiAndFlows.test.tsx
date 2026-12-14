@@ -25,15 +25,60 @@ describe('WingScore Online — UI & End-to-End Flows', () => {
     expect(initial.groupConfig.globalModeEnabled).toBe(true);
   });
 
-  it('migrates partial legacy persisted state cleanly without data loss', () => {
+  it('migrates partial legacy persisted state cleanly without data loss and strips self from hiddenProfileIds', () => {
     const migrated = migratePersistedState({
+      localAccount: {
+        profileId: 'self-1',
+        displayName: 'Cuenta Propia',
+        avatarId: 'PLAYER_IMAGE_0',
+        ownerPublicKey: 'a'.repeat(64),
+        recoveryKey: 'b'.repeat(64),
+        isAdmin: false,
+        createdAt: 100,
+      },
       settings: {
         themeMode: 'light',
+        hiddenProfileIds: ['self-1', 'other-1', 'other-1', ''],
       } as never,
     });
-    expect(migrated.schemaVersion).toBe(1);
+    expect(migrated.schemaVersion).toBe(2);
     expect(migrated.settings.themeMode).toBe('light');
+    expect(migrated.settings.hiddenProfileIds).toEqual(['other-1']);
     expect(migrated.groupConfig.globalModeEnabled).toBe(true);
+  });
+
+  it('triggers delta tutorial notices for existing users when new steps are added', () => {
+    const homeDef = TUTORIAL_BY_SECTION.get('home')!;
+    const legacyProgress = {
+      home: {
+        sectionId: 'home',
+        completedVersion: '1.0.0',
+        seenStepIds: ['home-global-base', 'home-start-match', 'home-live-banner'],
+        updatedAt: 100,
+      },
+    };
+    const delta = resolveTutorialForSection('home', legacyProgress);
+    expect(delta?.mode).toBe('delta');
+    expect(delta?.steps.map((s) => s.id)).toEqual(['home-hide-profiles']);
+
+    const completed = markTutorialCompleted(legacyProgress, homeDef);
+    expect(resolveTutorialForSection('home', completed)).toBeNull();
+  });
+
+  it('serves platform-specific tutorials for iOS vs Android without cross-noise', () => {
+    const androidImport = resolveTutorialForSection('import', {}, 'android');
+    const iosImport = resolveTutorialForSection('import', {}, 'ios');
+    expect(androidImport?.steps.some((s) => s.id === 'import-android-export')).toBe(true);
+    expect(androidImport?.steps.some((s) => s.id === 'import-ios-export')).toBe(false);
+    expect(iosImport?.steps.some((s) => s.id === 'import-ios-export')).toBe(true);
+    expect(iosImport?.steps.some((s) => s.id === 'import-android-export')).toBe(false);
+
+    const androidSettings = resolveTutorialForSection('settings', {}, 'android');
+    const iosSettings = resolveTutorialForSection('settings', {}, 'ios');
+    expect(androidSettings?.steps.some((s) => s.id === 'settings-ota-updates')).toBe(true);
+    expect(androidSettings?.steps.some((s) => s.id === 'settings-ios-pwa')).toBe(false);
+    expect(iosSettings?.steps.some((s) => s.id === 'settings-ios-pwa')).toBe(true);
+    expect(iosSettings?.steps.some((s) => s.id === 'settings-ota-updates')).toBe(false);
   });
 
   it('resolves full tutorial on first visit and returns null once completed for same version', () => {
@@ -137,5 +182,28 @@ describe('WingScore Online — UI & End-to-End Flows', () => {
     await waitFor(() => {
       expect(window.localStorage.getItem(STORAGE_KEY)).toBeTruthy();
     });
+
+    // Hide "Invitado Dos" from Inicio and restore it from Settings -> Perfiles ocultos
+    fireEvent.click(screen.getByRole('button', { name: /^Inicio$/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Ocultar$/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /Invitado Dos/i }));
+
+    // Invitado Dos should disappear from Inicio grid and hidden counter shortcut should appear
+    await waitFor(() => {
+      expect(screen.getByText(/1 perfil oculto/i)).toBeInTheDocument();
+    });
+
+    // Open Settings via the hidden shortcut button and unhide Invitado Dos
+    fireEvent.click(screen.getByRole('button', { name: /1 perfil oculto/i }));
+    expect(await screen.findByText(/Perfiles ocultos \(1\)/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Mostrar$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Perfiles ocultos \(0\)/i)).toBeInTheDocument();
+    });
+
+    // Return to Inicio and confirm Invitado Dos is visible again
+    fireEvent.click(screen.getByRole('button', { name: /^Inicio$/i }));
+    expect(await screen.findByRole('button', { name: /Invitado Dos/i })).toBeInTheDocument();
   });
 });

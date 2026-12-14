@@ -3,6 +3,8 @@ import {
   BarChart3,
   ChevronDown,
   ChevronUp,
+  Eye,
+  EyeOff,
   Filter,
   Flame,
   Medal,
@@ -34,6 +36,7 @@ import type {
 interface StatsAndRankingsPanelProps {
   matches: MatchRecord[];
   profiles: Record<string, PlayerProfile>;
+  hiddenProfileIds?: string[];
 }
 
 const CAT_ICON: Record<ScoreCategoryKey, WingScoreIconKey> = {
@@ -51,14 +54,18 @@ const CAT_ICON: Record<ScoreCategoryKey, WingScoreIconKey> = {
 export const StatsAndRankingsPanel: React.FC<StatsAndRankingsPanelProps> = ({
   matches,
   profiles,
+  hiddenProfileIds = [],
 }) => {
   const [tab, setTab] = useState<'ranking' | 'categories' | 'positions' | 'h2h'>('ranking');
   const [filter, setFilter] = useState<StatisticsFilter>(DEFAULT_STATISTICS_FILTER);
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
+  const [includeHidden, setIncludeHidden] = useState(false);
   const [selectedCategoryPlayer, setSelectedCategoryPlayer] = useState<string>('ALL');
   const [positionsMode, setPositionsMode] = useState<'absolute' | 'percent'>('absolute');
   const [h2hA, setH2hA] = useState<string>('');
   const [h2hB, setH2hB] = useState<string>('');
+
+  const hiddenSet = useMemo(() => new Set(hiddenProfileIds), [hiddenProfileIds]);
 
   const combinationSummaries = useMemo(
     () => computeExpansionCombinationSummaries(matches),
@@ -70,16 +77,30 @@ export const StatsAndRankingsPanel: React.FC<StatsAndRankingsPanelProps> = ({
     [matches, filter]
   );
 
-  const leaderboard = useMemo(
+  const fullLeaderboard = useMemo(
     () => computePlayerLeaderboard(filteredMatches, profiles),
     [filteredMatches, profiles]
   );
 
+  const hiddenInLeaderboardCount = useMemo(
+    () => fullLeaderboard.filter((e) => hiddenSet.has(e.profileId)).length,
+    [fullLeaderboard, hiddenSet]
+  );
+
+  const leaderboard = useMemo(
+    () =>
+      includeHidden
+        ? fullLeaderboard
+        : fullLeaderboard.filter((e) => !hiddenSet.has(e.profileId)),
+    [fullLeaderboard, includeHidden, hiddenSet]
+  );
+
   const categoryScores = useMemo(() => {
     const all = filteredMatches.flatMap((m) => m.participants);
-    if (selectedCategoryPlayer === 'ALL') return all;
+    const visibleOnly = includeHidden ? all : all.filter((p) => !hiddenSet.has(p.playerId));
+    if (selectedCategoryPlayer === 'ALL') return visibleOnly;
     return all.filter((p) => p.playerId === selectedCategoryPlayer);
-  }, [filteredMatches, selectedCategoryPlayer]);
+  }, [filteredMatches, selectedCategoryPlayer, includeHidden, hiddenSet]);
 
   const categoryBreakdown = useMemo(
     () => computeCategoryBreakdown(categoryScores),
@@ -141,18 +162,33 @@ export const StatsAndRankingsPanel: React.FC<StatsAndRankingsPanelProps> = ({
             Agrupar por expansiones ({filteredMatches.length}{' '}
             {filteredMatches.length === 1 ? 'partida' : 'partidas'})
           </div>
-          <button
-            type="button"
-            onClick={() => setShowAdvancedFilters((v) => !v)}
-            className="text-[11px] font-bold text-[var(--ws-primary)] inline-flex items-center gap-1"
-          >
-            Filtros individuales
-            {showAdvancedFilters ? (
-              <ChevronUp className="w-3.5 h-3.5" />
-            ) : (
-              <ChevronDown className="w-3.5 h-3.5" />
+          <div className="flex items-center gap-2 shrink-0">
+            {hiddenInLeaderboardCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setIncludeHidden((v) => !v)}
+                className={`px-2 py-1 rounded-lg text-[10px] font-extrabold border inline-flex items-center gap-1 ${
+                  includeHidden ? 'ws-btn-primary' : 'ws-btn-secondary'
+                }`}
+                title="Mostrar u ocultar perfiles ocultos en las estadísticas"
+              >
+                {includeHidden ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+                Ocultos ({hiddenInLeaderboardCount})
+              </button>
             )}
-          </button>
+            <button
+              type="button"
+              onClick={() => setShowAdvancedFilters((v) => !v)}
+              className="text-[11px] font-bold text-[var(--ws-primary)] inline-flex items-center gap-1"
+            >
+              Filtros individuales
+              {showAdvancedFilters ? (
+                <ChevronUp className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" />
+              )}
+            </button>
+          </div>
         </div>
 
         {/* Chips de combinaciones exactas */}

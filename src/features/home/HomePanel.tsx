@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Check, Play, Radio, Upload, UserCheck, UserPlus, X } from 'lucide-react';
+import { Check, EyeOff, Play, Radio, Upload, UserCheck, UserPlus, X } from 'lucide-react';
 import { BIRD_AVATARS, DEFAULT_BIRD_AVATAR_ID } from '../../data/birdAvatars';
 import { BirdAvatar } from '../../components/BirdAvatar';
 import { MAX_PLAYERS } from '../../engine/scoringEngine';
@@ -11,7 +11,10 @@ interface HomePanelProps {
   liveMatches: Record<string, LiveMatchSession>;
   currentProfileId: string;
   selectedPlayerIds: string[];
+  hiddenProfileIds: string[];
   onToggleSelectPlayer: (profileId: string) => void;
+  onHideProfile: (profileId: string) => void;
+  onOpenSettings: () => void;
   onStartSetup: () => void;
   onJoinLiveMatch: (matchId: string) => void;
   onCreateUnclaimedPlayer: (name: string, avatarId: string) => void;
@@ -24,15 +27,24 @@ export const HomePanel: React.FC<HomePanelProps> = ({
   liveMatches,
   currentProfileId,
   selectedPlayerIds,
+  hiddenProfileIds,
   onToggleSelectPlayer,
+  onHideProfile,
+  onOpenSettings,
   onStartSetup,
   onJoinLiveMatch,
   onCreateUnclaimedPlayer,
   onOpenImport,
 }) => {
   const [showAddPlayer, setShowAddPlayer] = useState(false);
+  const [manageHiddenMode, setManageHiddenMode] = useState(false);
   const [newPlayerName, setNewPlayerName] = useState('');
   const [newPlayerAvatar, setNewPlayerAvatar] = useState(DEFAULT_BIRD_AVATAR_ID);
+
+  const hiddenSet = useMemo(
+    () => new Set(hiddenProfileIds.filter((id) => id !== currentProfileId)),
+    [hiddenProfileIds, currentProfileId]
+  );
 
   const sortedProfiles = useMemo(() => {
     const matchCount = new Map<string, number>();
@@ -41,14 +53,21 @@ export const HomePanel: React.FC<HomePanelProps> = ({
         matchCount.set(p.playerId, (matchCount.get(p.playerId) ?? 0) + 1);
       }
     }
-    return Object.values(profiles).sort((a, b) => {
-      if (a.id === currentProfileId) return -1;
-      if (b.id === currentProfileId) return 1;
-      const diff = (matchCount.get(b.id) ?? 0) - (matchCount.get(a.id) ?? 0);
-      if (diff !== 0) return diff;
-      return a.displayName.localeCompare(b.displayName, 'es');
-    });
-  }, [profiles, matches, currentProfileId]);
+    return Object.values(profiles)
+      .filter((p) => !hiddenSet.has(p.id))
+      .sort((a, b) => {
+        if (a.id === currentProfileId) return -1;
+        if (b.id === currentProfileId) return 1;
+        const diff = (matchCount.get(b.id) ?? 0) - (matchCount.get(a.id) ?? 0);
+        if (diff !== 0) return diff;
+        return a.displayName.localeCompare(b.displayName, 'es');
+      });
+  }, [profiles, matches, currentProfileId, hiddenSet]);
+
+  const hiddenCount = useMemo(
+    () => Object.keys(profiles).filter((id) => hiddenSet.has(id)).length,
+    [profiles, hiddenSet]
+  );
 
   const activeLiveSessions = useMemo(
     () =>
@@ -75,7 +94,7 @@ export const HomePanel: React.FC<HomePanelProps> = ({
       {/* Banner visual inspirado en WingScore */}
       <div className="ws-card overflow-hidden relative">
         <img
-          src="/main_banner.png"
+          src="./main_banner.png"
           alt="WingScore Online"
           className="w-full h-36 sm:h-44 object-cover"
         />
@@ -160,39 +179,98 @@ export const HomePanel: React.FC<HomePanelProps> = ({
       )}
 
       {/* Cuadrícula de jugadores (3 columnas estilo WingScore modernizado) */}
-      <div className="flex items-center justify-between px-1">
+      <div className="flex items-center justify-between gap-2 px-1">
         <span className="text-xs font-black uppercase tracking-wider text-[var(--ws-text-muted)]">
-          Jugadores del grupo ({sortedProfiles.length})
+          Jugadores visibles ({sortedProfiles.length})
         </span>
-        <button
-          type="button"
-          onClick={() => setShowAddPlayer(true)}
-          className="px-3 py-1.5 rounded-xl ws-btn-secondary text-xs font-extrabold inline-flex items-center gap-1.5"
-        >
-          <UserPlus className="w-3.5 h-3.5 text-[var(--ws-primary)]" />
-          Añadir jugador
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {sortedProfiles.length > 1 && (
+            <button
+              type="button"
+              onClick={() => setManageHiddenMode((v) => !v)}
+              className={`px-2.5 py-1.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1 ${
+                manageHiddenMode ? 'ws-btn-primary' : 'ws-btn-secondary'
+              }`}
+              title="Ocultar perfiles que no usas"
+            >
+              <EyeOff className="w-3.5 h-3.5" />
+              {manageHiddenMode ? 'Listo' : 'Ocultar'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowAddPlayer(true)}
+            aria-label="Añadir jugador"
+            className="px-3 py-1.5 rounded-xl ws-btn-secondary text-xs font-extrabold inline-flex items-center gap-1.5"
+          >
+            <UserPlus className="w-3.5 h-3.5 text-[var(--ws-primary)]" />
+            Añadir
+          </button>
+        </div>
       </div>
+
+      {manageHiddenMode && (
+        <div className="p-3 rounded-2xl bg-[var(--ws-primary-soft)] border border-[var(--ws-primary)] flex items-center justify-between gap-2 text-xs">
+          <span className="leading-snug">
+            Toca cualquier perfil que no uses para <strong>ocultarlo</strong> de tu lista (no se borra del grupo). Podrás volver a mostrarlo en <strong>Ajustes</strong>.
+          </span>
+          <button
+            type="button"
+            onClick={() => setManageHiddenMode(false)}
+            className="px-3 py-1.5 rounded-xl ws-btn-primary text-[11px] font-extrabold shrink-0"
+          >
+            Listo
+          </button>
+        </div>
+      )}
 
       <div className="grid grid-cols-3 gap-2.5">
         {sortedProfiles.map((profile) => {
+          const isSelf = profile.id === currentProfileId;
           const selected = selectedPlayerIds.includes(profile.id);
           const selOrder = selectedPlayerIds.indexOf(profile.id);
           return (
             <button
               key={profile.id}
               type="button"
-              onClick={() => onToggleSelectPlayer(profile.id)}
+              onClick={() => {
+                if (manageHiddenMode) {
+                  if (!isSelf) onHideProfile(profile.id);
+                  return;
+                }
+                onToggleSelectPlayer(profile.id);
+              }}
+              disabled={manageHiddenMode && isSelf}
               className={`ws-card p-2 flex flex-col items-center gap-1.5 transition relative ${
-                selected
-                  ? 'ring-2 ring-[var(--ws-primary)] bg-[var(--ws-primary-soft)]'
-                  : 'hover:border-[var(--ws-primary)]/60'
+                manageHiddenMode
+                  ? isSelf
+                    ? 'opacity-55 cursor-not-allowed'
+                    : 'border-[var(--ws-danger)]/60 hover:border-[var(--ws-danger)]'
+                  : selected
+                    ? 'ring-2 ring-[var(--ws-primary)] bg-[var(--ws-primary-soft)]'
+                    : 'hover:border-[var(--ws-primary)]/60'
               }`}
             >
-              {selected && (
-                <span className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-[var(--ws-primary)] text-[var(--ws-on-primary)] text-[10px] font-black flex items-center justify-center shadow">
-                  {selOrder + 1}
-                </span>
+              {manageHiddenMode ? (
+                !isSelf ? (
+                  <span
+                    className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-full bg-[var(--ws-danger)] text-white text-[9px] font-black inline-flex items-center gap-0.5 shadow z-10"
+                    title={`Ocultar a ${profile.displayName}`}
+                  >
+                    <EyeOff className="w-2.5 h-2.5" />
+                    Ocultar
+                  </span>
+                ) : (
+                  <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-full bg-[var(--ws-surface-elevated)] text-[var(--ws-text-muted)] text-[9px] font-bold z-10">
+                    Tú
+                  </span>
+                )
+              ) : (
+                selected && (
+                  <span className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-[var(--ws-primary)] text-[var(--ws-on-primary)] text-[10px] font-black flex items-center justify-center shadow z-10">
+                    {selOrder + 1}
+                  </span>
+                )
               )}
               <div className="w-full aspect-square rounded-xl overflow-hidden border border-[var(--ws-border)] relative">
                 <BirdAvatar
@@ -217,6 +295,22 @@ export const HomePanel: React.FC<HomePanelProps> = ({
           );
         })}
       </div>
+
+      {hiddenCount > 0 && (
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          className="w-full py-2.5 px-3.5 rounded-2xl ws-card-elevated text-xs font-bold text-[var(--ws-text-muted)] flex items-center justify-between hover:border-[var(--ws-primary)] transition"
+        >
+          <span className="inline-flex items-center gap-2">
+            <EyeOff className="w-3.5 h-3.5 text-[var(--ws-primary)]" />
+            {hiddenCount} {hiddenCount === 1 ? 'perfil oculto' : 'perfiles ocultos'}
+          </span>
+          <span className="text-[11px] font-extrabold text-[var(--ws-primary)]">
+            Gestionar en Ajustes
+          </span>
+        </button>
+      )}
 
       {/* Modal añadir jugador manual (unclaimed) */}
       {showAddPlayer && (

@@ -16,8 +16,8 @@ export interface AppInfoConfig {
 export const APP_INFO: AppInfoConfig = {
   appName: 'WingScore Online',
   shortName: 'WingScore',
-  versionName: '1.0.5',
-  versionCode: 6,
+  versionName: '1.0.6',
+  versionCode: 7,
   releaseDate: '2026-12-14',
   repoSlug: 'Blitzex/wingscore-online',
   releasesUrl: 'https://github.com/Blitzex/wingscore-online/releases',

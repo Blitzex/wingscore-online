@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { BIRD_AVATARS, DEFAULT_BIRD_AVATAR_ID } from '../../data/birdAvatars';
 import { BirdAvatar } from '../../components/BirdAvatar';
+import { IosInstallBanner } from '../../components/IosInstallBanner';
 import {
   derivePublicKeyFromRecoveryKey,
   generateAccountOwnershipKeys,
@@ -58,6 +59,14 @@ export const AuthAndClaimPanel: React.FC<AuthAndClaimPanelProps> = ({
       }))
       .sort((a, b) => b.matchCount - a.matchCount || a.profile.displayName.localeCompare(b.profile.displayName, 'es'));
   }, [profiles, matches]);
+
+  const claimedProfiles = useMemo(
+    () =>
+      Object.values(profiles)
+        .filter((p) => p.status === 'claimed')
+        .sort((a, b) => a.displayName.localeCompare(b.displayName, 'es')),
+    [profiles]
+  );
 
   const handleValidateInvite = (e: React.FormEvent) => {
     e.preventDefault();
@@ -145,7 +154,7 @@ export const AuthAndClaimPanel: React.FC<AuthAndClaimPanelProps> = ({
       <header className="ws-header pt-safe px-5 py-5 shadow-md">
         <div className="max-w-lg mx-auto flex items-center gap-3">
           <img
-            src="/favicon.png"
+            src="./favicon.png"
             alt="WingScore Online"
             className="w-11 h-11 rounded-2xl shadow border border-white/25"
           />
@@ -159,6 +168,7 @@ export const AuthAndClaimPanel: React.FC<AuthAndClaimPanelProps> = ({
       </header>
 
       <main className="flex-1 px-4 py-5 max-w-lg w-full mx-auto space-y-4">
+        <IosInstallBanner />
         {/* Stepper */}
         <div className="flex items-center gap-2 text-[11px] font-bold">
           {(['invite', 'identity', 'claim'] as const).map((s, i) => (
@@ -392,6 +402,26 @@ export const AuthAndClaimPanel: React.FC<AuthAndClaimPanelProps> = ({
             ) : (
               <div className="p-3.5 rounded-xl bg-[var(--ws-bg)] border border-[var(--ws-border)] text-xs text-[var(--ws-text-muted)]">
                 Todavía no hay perfiles sin vincular en este grupo. Se creará tu perfil nuevo directamente.
+              </div>
+            )}
+
+            {claimedProfiles.length > 0 && (
+              <div className="p-3 rounded-xl bg-[var(--ws-surface-elevated)] border border-[var(--ws-border)] space-y-1.5">
+                <div className="text-[11px] font-extrabold text-[var(--ws-text-muted)] flex items-center gap-1.5">
+                  <Lock className="w-3.5 h-3.5 text-emerald-500" />
+                  Ya vinculados con cuenta ({claimedProfiles.length})
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {claimedProfiles.map((cp) => (
+                    <span
+                      key={cp.id}
+                      className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[var(--ws-bg)] border border-[var(--ws-border)] text-[11px] font-bold"
+                    >
+                      <BirdAvatar avatarId={cp.avatarId} alt={cp.displayName} size="xs" />
+                      <span>{cp.displayName}</span>
+                    </span>
+                  ))}
+                </div>
               </div>
             )}
 

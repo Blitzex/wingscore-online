@@ -1,4 +1,4 @@
-import { compareVersionNames } from '../../services/updaterService';
+import { compareVersionNames, isIOSPlatform } from '../../services/updaterService';
 import type { TutorialCompletionRecord } from '../../types/wingscoreTypes';
 import {
   TUTORIAL_BY_SECTION,
@@ -13,19 +13,30 @@ export interface ActiveTutorialResolution {
   steps: TutorialStepDef[];
 }
 
+export function filterTutorialStepsForPlatform(
+  steps: TutorialStepDef[],
+  platform: 'android' | 'ios' = isIOSPlatform() ? 'ios' : 'android'
+): TutorialStepDef[] {
+  return steps.filter((s) => !s.platform || s.platform === platform);
+}
+
 export function resolveTutorialForSection(
   sectionId: TutorialSectionId,
-  progressMap: Record<string, TutorialCompletionRecord> | undefined
+  progressMap: Record<string, TutorialCompletionRecord> | undefined,
+  platform: 'android' | 'ios' = isIOSPlatform() ? 'ios' : 'android'
 ): ActiveTutorialResolution | null {
   const tutorial = TUTORIAL_BY_SECTION.get(sectionId);
   if (!tutorial || tutorial.steps.length === 0) return null;
+
+  const platformSteps = filterTutorialStepsForPlatform(tutorial.steps, platform);
+  if (platformSteps.length === 0) return null;
 
   const record = progressMap?.[sectionId];
   if (!record) {
     return {
       mode: 'full',
       tutorial,
-      steps: tutorial.steps,
+      steps: platformSteps,
     };
   }
 
@@ -34,7 +45,7 @@ export function resolveTutorialForSection(
   }
 
   const seenSet = new Set(record.seenStepIds ?? []);
-  const deltaSteps = tutorial.steps.filter(
+  const deltaSteps = platformSteps.filter(
     (step) =>
       !seenSet.has(step.id) || compareVersionNames(step.sinceVersion, record.completedVersion) > 0
   );

@@ -187,6 +187,8 @@ export interface AppSettings {
   updateSourceUrl: string;
   backendMode: BackendMode;
   customBackendUrl: string;
+  /** Local per-user list of profile IDs hidden from Home/Stats (never deletes or hides them for other users). */
+  hiddenProfileIds: string[];
   featureFlags: {
     showDeveloperCredits: boolean;
     enableFriendsModePreview: boolean;

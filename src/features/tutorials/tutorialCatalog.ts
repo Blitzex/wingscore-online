@@ -12,6 +12,8 @@ export interface TutorialStepDef {
   title: string;
   body: string;
   highlightTip?: string;
+  /** Optional platform scope so iOS and Android show exact platform instructions without cross-noise. */
+  platform?: 'android' | 'ios';
 }
 
 export interface SectionTutorialDef {
@@ -32,8 +34,8 @@ export const SECTION_TUTORIALS: readonly SectionTutorialDef[] = [
   {
     sectionId: 'home',
     title: 'Inicio y Perfiles del Grupo',
-    subtitle: 'Selección de jugadores, cuentas vinculadas y partidas en vivo',
-    version: '1.0.0',
+    subtitle: 'Selección de jugadores, cuentas vinculadas, perfiles ocultos y partidas en vivo',
+    version: '1.0.6',
     steps: [
       {
         id: 'home-global-base',
@@ -53,20 +55,36 @@ export const SECTION_TUTORIALS: readonly SectionTutorialDef[] = [
         title: 'Partidas en directo',
         body: 'Si alguien del grupo inicia una partida en la que participas, verás un aviso arriba para seguir las puntuaciones en tiempo real desde tu móvil.',
       },
+      {
+        id: 'home-hide-profiles',
+        sinceVersion: '1.0.6',
+        title: 'Ocultar perfiles que no usas',
+        body: 'Si en el grupo global aparecen perfiles con los que no sueles jugar (tengan cuenta vinculada o no), pulsa «Ocultar» arriba de la cuadrícula y toca los que quieras esconder de tu lista.',
+        highlightTip: 'Es solo visual en tu móvil: no borra sus partidas ni oculta nada a los demás. Puedes desocultarlos en Ajustes → Perfiles ocultos.',
+      },
     ],
   },
   {
     sectionId: 'import',
     title: 'Cómo importar tu historial desde WingScore',
-    subtitle: 'Guía paso a paso en Android para archivos .db y respaldos .json',
-    version: '1.0.0',
+    subtitle: 'Guía paso a paso para archivos .db y respaldos .json',
+    version: '1.0.6',
     steps: [
       {
         id: 'import-android-export',
         sinceVersion: '1.0.0',
+        platform: 'android',
         title: 'Paso 1: Exporta el backup desde WingScore',
         body: 'Android impide leer los datos internos privados de otra app. Abre tu app WingScore original → pulsa el menú (⋮) arriba a la derecha → «Backup» → «Create Backup» y guárdalo en Descargas o Documentos (creará un archivo «backup_wingscore_...db»).',
         highlightTip: 'También puedes importar archivos .json exportados desde WingScore Online.',
+      },
+      {
+        id: 'import-ios-export',
+        sinceVersion: '1.0.6',
+        platform: 'ios',
+        title: 'Paso 1: Selecciona tu backup desde Archivos en iPhone',
+        body: 'Guarda tu archivo de respaldo (.db de WingScore o .json de WingScore Online) en la app «Archivos» o iCloud Drive de tu iPhone y pulsa «Seleccionar archivo .db o .json» para abrirlo.',
+        highlightTip: 'La lectura del archivo .db y el mapeo se realizan directamente en tu iPhone.',
       },
       {
         id: 'import-player-mapping',
@@ -126,7 +144,7 @@ export const SECTION_TUTORIALS: readonly SectionTutorialDef[] = [
     sectionId: 'stats',
     title: 'Clasificaciones y Estadísticas',
     subtitle: 'Agrupación por combinación exacta de expansiones y cara a cara',
-    version: '1.0.0',
+    version: '1.0.6',
     steps: [
       {
         id: 'stats-expansion-groups',
@@ -140,13 +158,19 @@ export const SECTION_TUTORIALS: readonly SectionTutorialDef[] = [
         title: 'Ranking, récords y comparativa cara a cara',
         body: 'Explora victorias, porcentaje de victoria, rachas, tabla de posiciones (absolutas y en %), medias por categoría y enfrentamientos directos entre dos jugadores.',
       },
+      {
+        id: 'stats-hidden-profiles',
+        sinceVersion: '1.0.6',
+        title: 'Perfiles ocultos fuera del ranking',
+        body: 'Los perfiles que hayas ocultado no aparecen por defecto en tus clasificaciones ni selectores de estadísticas. Si alguna vez quieres consultarlos puntualmente, pulsa el botón «Ocultos» arriba.',
+      },
     ],
   },
   {
     sectionId: 'settings',
     title: 'Ajustes, Respaldo y Administración',
-    subtitle: 'Temas, copia JSON, actualizaciones y herramientas de grupo',
-    version: '1.0.5',
+    subtitle: 'Temas, perfiles ocultos, copia JSON, actualizaciones y herramientas de grupo',
+    version: '1.0.6',
     steps: [
       {
         id: 'settings-themes-backup',
@@ -157,8 +181,22 @@ export const SECTION_TUTORIALS: readonly SectionTutorialDef[] = [
       {
         id: 'settings-ota-updates',
         sinceVersion: '1.0.5',
+        platform: 'android',
         title: 'Avisos automáticos y descarga segura',
         body: 'En Android, la app sigue avisando en segundo plano cuando hay una nueva versión. Al pulsar «Descargar actualización» se abre el enlace oficial HTTPS en tu navegador para actualizar sin pedir permisos de instalación a la app.',
+      },
+      {
+        id: 'settings-ios-pwa',
+        sinceVersion: '1.0.6',
+        platform: 'ios',
+        title: 'Instalación y actualizaciones en iPhone',
+        body: 'Abre WingScore Online en Safari y pulsa Compartir → «Añadir a pantalla de inicio» para usarla a pantalla completa y sin conexión. Cuando haya mejoras, se actualiza automáticamente al abrirla o desde «Comprobar versión iOS ahora».',
+      },
+      {
+        id: 'settings-hidden-profiles',
+        sinceVersion: '1.0.6',
+        title: 'Sección de Perfiles ocultos',
+        body: 'Aquí puedes ver todos los perfiles que has ocultado, volver a mostrar uno concreto con «Mostrar» (o «Mostrar todos») y también ocultar perfiles del grupo directamente desde Ajustes.',
       },
     ],
   },
