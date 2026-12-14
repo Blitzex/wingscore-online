@@ -1,0 +1,12 @@
+{
+  "versionName": "1.0.2",
+  "versionCode": 3,
+  "apkUrl": "https://github.com/Blitzex/wingscore-online/releases/download/v1.0.2/WingScore-Online.apk",
+  "releaseNotes": "Base inicial cifrada con sugerencias de perfiles al introducir el código del grupo, avisos automáticos de actualización en segundo plano sin abrir la app y navegación atrás paso a paso.",
+  "highlights": [
+    "Semilla inicial cifrada (AES-256-GCM): al introducir el código privado del grupo aparecen los 11 perfiles y 68 partidas base en «¿Alguno de estos perfiles eres tú?»",
+    "Actualizaciones automáticas con notificación en segundo plano sin abrir la app (JobScheduler + AlarmManager + version.json prioritario), modal de novedades y diagnóstico en Ajustes",
+    "Navegación atrás paso a paso en Android con aviso de doble toque en Inicio"
+  ],
+  "publishedAt": "2026-12-14T13:12:00Z"
+}

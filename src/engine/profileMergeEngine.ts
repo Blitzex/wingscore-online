@@ -1,0 +1,371 @@
+import type {
+  ImportedDatasetBundle,
+  MatchRecord,
+  PlayerProfile,
+} from '../types/wingscoreTypes';
+import { DEFAULT_BIRD_AVATAR_ID } from '../data/birdAvatars';
+
+export function normalizePlayerName(name: string): string {
+  return name
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ');
+}
+
+export function generateStableId(prefix: string): string {
+  const rand =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID().slice(0, 12)
+      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  return `${prefix}-${rand}`;
+}
+
+export function createUnclaimedProfile(
+  displayName: string,
+  avatarId = DEFAULT_BIRD_AVATAR_ID,
+  now = Date.now(),
+  explicitId?: string
+): PlayerProfile {
+  const cleanName = displayName.trim();
+  return {
+    id: explicitId || generateStableId('prof'),
+    displayName: cleanName,
+    normalizedName: normalizePlayerName(cleanName),
+    avatarId: avatarId || DEFAULT_BIRD_AVATAR_ID,
+    status: 'unclaimed',
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+export function createClaimedProfile(
+  displayName: string,
+  avatarId: string,
+  ownerPublicKey: string,
+  now = Date.now(),
+  explicitId?: string
+): PlayerProfile {
+  const cleanName = displayName.trim();
+  return {
+    id: explicitId || generateStableId('prof'),
+    displayName: cleanName,
+    normalizedName: normalizePlayerName(cleanName),
+    avatarId: avatarId || DEFAULT_BIRD_AVATAR_ID,
+    status: 'claimed',
+    ownerPublicKey,
+    claimedAt: now,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+/**
+ * Exclusively claims an existing 'unclaimed' profile 1-to-1:
+ * - Replaces the profile's visible displayName and avatarId with the real account's identity
+ *   (no duplicate profiles, old name is never displayed in UI).
+ * - Locks it with ownerPublicKey so nobody else can claim it.
+ * - All accumulated matches linked to profile.id immediately belong to the claimed account retroactively.
+ */
+export function claimUnclaimedProfile(
+  profiles: Record<string, PlayerProfile>,
+  targetProfileId: string,
+  account: { displayName: string; avatarId: string; ownerPublicKey: string },
+  now = Date.now()
+): { ok: true; profiles: Record<string, PlayerProfile>; claimed: PlayerProfile } | { ok: false; error: string } {
+  const target = profiles[targetProfileId];
+  if (!target) {
+    return { ok: false, error: 'El perfil seleccionado ya no existe.' };
+  }
+  if (target.status === 'claimed' && target.ownerPublicKey !== account.ownerPublicKey) {
+    return {
+      ok: false,
+      error: 'Este perfil ya está vinculado y bloqueado por otra cuenta.',
+    };
+  }
+
+  // Ensure the same ownerPublicKey isn't already bound to a different profile
+  const alreadyOwned = Object.values(profiles).find(
+    (p) => p.status === 'claimed' && p.ownerPublicKey === account.ownerPublicKey && p.id !== targetProfileId
+  );
+  if (alreadyOwned) {
+    return {
+      ok: false,
+      error: `Tu cuenta ya está vinculada al perfil «${alreadyOwned.displayName}».`,
+    };
+  }
+
+  const cleanName = account.displayName.trim();
+  const claimed: PlayerProfile = {
+    ...target,
+    displayName: cleanName,
+    normalizedName: normalizePlayerName(cleanName),
+    avatarId: account.avatarId || target.avatarId,
+    status: 'claimed',
+    ownerPublicKey: account.ownerPublicKey,
+    claimedAt: now,
+    preClaimDisplayName: target.preClaimDisplayName ?? target.displayName,
+    preClaimAvatarId: target.preClaimAvatarId ?? target.avatarId,
+    updatedAt: now,
+  };
+
+  return {
+    ok: true,
+    claimed,
+    profiles: {
+      ...profiles,
+      [claimed.id]: claimed,
+    },
+  };
+}
+
+/**
+ * Admin safety net: unclaims a mistakenly claimed profile WITHOUT losing any matches.
+ * Restores pre-claim identity (or custom fallback name) and unlocks the profile.
+ */
+export function adminUnclaimProfile(
+  profiles: Record<string, PlayerProfile>,
+  targetProfileId: string,
+  restoreDisplayName?: string,
+  now = Date.now()
+): { ok: true; profiles: Record<string, PlayerProfile>; restored: PlayerProfile } | { ok: false; error: string } {
+  const target = profiles[targetProfileId];
+  if (!target) {
+    return { ok: false, error: 'Perfil no encontrado.' };
+  }
+  if (target.status !== 'claimed') {
+    return { ok: false, error: 'Este perfil ya se encuentra sin vincular.' };
+  }
+
+  const nextName = (restoreDisplayName?.trim() || target.preClaimDisplayName || target.displayName).trim();
+  const restored: PlayerProfile = {
+    ...target,
+    displayName: nextName,
+    normalizedName: normalizePlayerName(nextName),
+    avatarId: target.preClaimAvatarId || target.avatarId,
+    status: 'unclaimed',
+    ownerPublicKey: undefined,
+    claimedAt: undefined,
+    updatedAt: now,
+  };
+
+  return {
+    ok: true,
+    restored,
+    profiles: {
+      ...profiles,
+      [restored.id]: restored,
+    },
+  };
+}
+
+/**
+ * Admin safety net: merges two profiles (sourceId -> targetId), rewriting every match participant reference
+ * cleanly without losing any match or duplicating participants in the same match.
+ */
+export function adminMergeProfiles(
+  profiles: Record<string, PlayerProfile>,
+  matches: Record<string, MatchRecord>,
+  sourceProfileId: string,
+  targetProfileId: string,
+  now = Date.now()
+):
+  | {
+      ok: true;
+      profiles: Record<string, PlayerProfile>;
+      matches: Record<string, MatchRecord>;
+      updatedMatchesCount: number;
+    }
+  | { ok: false; error: string } {
+  if (sourceProfileId === targetProfileId) {
+    return { ok: false, error: 'Selecciona dos perfiles distintos para fusionar.' };
+  }
+  const source = profiles[sourceProfileId];
+  const target = profiles[targetProfileId];
+  if (!source || !target) {
+    return { ok: false, error: 'Uno de los perfiles seleccionados no existe.' };
+  }
+  if (source.status === 'claimed' && target.status === 'claimed') {
+    return {
+      ok: false,
+      error: 'Desvincula primero una de las dos cuentas antes de fusionarlas.',
+    };
+  }
+
+  // Check if any match contains BOTH source and target (cannot collapse two different players in the same match)
+  for (const m of Object.values(matches)) {
+    const hasSource = m.participants.some((p) => p.playerId === sourceProfileId);
+    const hasTarget = m.participants.some((p) => p.playerId === targetProfileId);
+    if (hasSource && hasTarget) {
+      return {
+        ok: false,
+        error: `No se pueden fusionar porque ambos perfiles jugaron juntos en la partida del ${m.startedAt.slice(0, 10)}.`,
+      };
+    }
+  }
+
+  const nextMatches: Record<string, MatchRecord> = {};
+  let updatedMatchesCount = 0;
+
+  for (const [mid, m] of Object.entries(matches)) {
+    const hasSource = m.participants.some((p) => p.playerId === sourceProfileId);
+    if (!hasSource && m.hostProfileId !== sourceProfileId) {
+      nextMatches[mid] = m;
+      continue;
+    }
+    updatedMatchesCount++;
+    nextMatches[mid] = {
+      ...m,
+      hostProfileId: m.hostProfileId === sourceProfileId ? targetProfileId : m.hostProfileId,
+      participants: m.participants.map((p) =>
+        p.playerId === sourceProfileId ? { ...p, playerId: targetProfileId } : p
+      ),
+      revision: m.revision + 1,
+      updatedAt: now,
+    };
+  }
+
+  const nextProfiles: Record<string, PlayerProfile> = { ...profiles };
+  delete nextProfiles[sourceProfileId];
+  nextProfiles[targetProfileId] = {
+    ...target,
+    mergedFromIds: Array.from(new Set([...(target.mergedFromIds ?? []), sourceProfileId, ...(source.mergedFromIds ?? [])])),
+    updatedAt: now,
+  };
+
+  return {
+    ok: true,
+    profiles: nextProfiles,
+    matches: nextMatches,
+    updatedMatchesCount,
+  };
+}
+
+/**
+ * Admin safety net: splits/reassigns specific matches from one profile to another (or a new unclaimed profile)
+ * in case an import merge assigned the wrong player to certain matches.
+ */
+export function adminReassignMatchesForPlayer(
+  matches: Record<string, MatchRecord>,
+  matchIds: string[],
+  fromProfileId: string,
+  toProfileId: string,
+  now = Date.now()
+): { matches: Record<string, MatchRecord>; updatedCount: number } {
+  const idSet = new Set(matchIds);
+  const nextMatches: Record<string, MatchRecord> = { ...matches };
+  let updatedCount = 0;
+
+  for (const mid of idSet) {
+    const m = nextMatches[mid];
+    if (!m) continue;
+    const hasFrom = m.participants.some((p) => p.playerId === fromProfileId);
+    const hasTo = m.participants.some((p) => p.playerId === toProfileId);
+    if (!hasFrom || hasTo) continue;
+
+    nextMatches[mid] = {
+      ...m,
+      participants: m.participants.map((p) =>
+        p.playerId === fromProfileId ? { ...p, playerId: toProfileId } : p
+      ),
+      revision: m.revision + 1,
+      updatedAt: now,
+    };
+    updatedCount++;
+  }
+
+  return { matches: nextMatches, updatedCount };
+}
+
+/**
+ * Player mapping choice for each source player found in an imported .db or .json bundle.
+ * Every player in the bundle MUST have an explicit decision before proceeding.
+ */
+export type ImportPlayerMappingChoice =
+  | { action: 'merge'; targetProfileId: string }
+  | { action: 'create_new'; customName?: string; avatarId?: string };
+
+export interface ResolvedImportResult {
+  newProfiles: PlayerProfile[];
+  resolvedMatches: MatchRecord[];
+  sourceToGlobalProfileId: Record<string, string>;
+}
+
+/**
+ * Validates that EVERY player in the imported bundle has an explicit mapping choice,
+ * builds any newly created 'unclaimed' profiles, and rewrites all imported match records
+ * with resolved global profile IDs ready for duplicate detection.
+ */
+export function resolveImportedBundleWithMapping(
+  bundle: ImportedDatasetBundle,
+  existingProfiles: Record<string, PlayerProfile>,
+  mapping: Record<string, ImportPlayerMappingChoice>,
+  hostProfileId: string,
+  now = Date.now()
+): { ok: true; result: ResolvedImportResult } | { ok: false; error: string } {
+  for (const rawPlayer of bundle.players) {
+    const choice = mapping[rawPlayer.sourceId];
+    if (!choice) {
+      return {
+        ok: false,
+        error: `Falta elegir el destino para el jugador «${rawPlayer.name}».`,
+      };
+    }
+    if (choice.action === 'merge' && !existingProfiles[choice.targetProfileId]) {
+      return {
+        ok: false,
+        error: `El perfil destino elegido para «${rawPlayer.name}» ya no existe.`,
+      };
+    }
+  }
+
+  const newProfiles: PlayerProfile[] = [];
+  const sourceToGlobalProfileId: Record<string, string> = {};
+
+  for (const rawPlayer of bundle.players) {
+    const choice = mapping[rawPlayer.sourceId];
+    if (choice.action === 'merge') {
+      sourceToGlobalProfileId[rawPlayer.sourceId] = choice.targetProfileId;
+    } else {
+      const created = createUnclaimedProfile(
+        choice.customName?.trim() || rawPlayer.name,
+        choice.avatarId || rawPlayer.avatarId,
+        now
+      );
+      newProfiles.push(created);
+      sourceToGlobalProfileId[rawPlayer.sourceId] = created.id;
+    }
+  }
+
+  const resolvedMatches: MatchRecord[] = bundle.matches.map((rawMatch, idx) => {
+    const mappedParticipants = rawMatch.participants.map((p) => ({
+      ...p,
+      playerId: sourceToGlobalProfileId[p.playerId] ?? p.playerId,
+    }));
+
+    return {
+      id: generateStableId(`match-imp-${idx}`),
+      numberOfPlayers: rawMatch.numberOfPlayers,
+      startedAt: rawMatch.startedAt,
+      durationMinutes: rawMatch.durationMinutes,
+      expansions: { ...rawMatch.expansions },
+      participants: mappedParticipants,
+      hostProfileId,
+      tieBreakerUsed: false,
+      source: bundle.format,
+      revision: 1,
+      createdAt: now,
+      updatedAt: now,
+    };
+  });
+
+  return {
+    ok: true,
+    result: {
+      newProfiles,
+      resolvedMatches,
+      sourceToGlobalProfileId,
+    },
+  };
+}

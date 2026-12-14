@@ -1,0 +1,140 @@
+@import "tailwindcss";
+
+:root,
+[data-theme="dark"] {
+  /* Tema Oscuro: basado en la APK actual de WingScore (sin negro absoluto) */
+  --ws-bg: #1a1816;
+  --ws-surface: #24211e;
+  --ws-surface-elevated: #2e2a26;
+  --ws-surface-muted: #201d1a;
+  --ws-border: #3b352f;
+  --ws-text: #f3eee8;
+  --ws-text-muted: #b5aba0;
+  --ws-primary: #d15f00;
+  --ws-primary-hover: #e07214;
+  --ws-primary-dark: #a24900;
+  --ws-primary-soft: rgba(209, 95, 0, 0.18);
+  --ws-primary-border: rgba(255, 184, 97, 0.45);
+  --ws-on-primary: #fff9f2;
+  --ws-header-bg: linear-gradient(135deg, #c75a00 0%, #9c4400 100%);
+  --ws-col-even: rgba(92, 81, 59, 0.55);
+  --ws-col-odd: rgba(169, 161, 109, 0.34);
+  --ws-col-tb-even: rgba(75, 75, 75, 0.65);
+  --ws-col-tb-odd: rgba(100, 100, 100, 0.65);
+  --ws-forest: #2d6a4f;
+  --ws-gold: #e9b44c;
+  --ws-danger: #e05a47;
+  --icon-contrast: #1a1816;
+}
+
+[data-theme="light"] {
+  /* Tema Claro: inspirado en la caja oficial de Wingspan (azulito cielo + papel natural, sin blanco puro) */
+  --ws-bg: #dfeef7;
+  --ws-surface: #f2f7fb;
+  --ws-surface-elevated: #e7f1f8;
+  --ws-surface-muted: #d3e5f2;
+  --ws-border: #b6d2e4;
+  --ws-text: #162a38;
+  --ws-text-muted: #4b677b;
+  --ws-primary: #256d96;
+  --ws-primary-hover: #1e5c80;
+  --ws-primary-dark: #194d6c;
+  --ws-primary-soft: rgba(37, 109, 150, 0.14);
+  --ws-primary-border: rgba(37, 109, 150, 0.38);
+  --ws-on-primary: #f5fafe;
+  --ws-header-bg: linear-gradient(135deg, #2b7aa6 0%, #1d597c 100%);
+  --ws-col-even: #e4f0f8;
+  --ws-col-odd: #f5f1e4;
+  --ws-col-tb-even: #ccdce7;
+  --ws-col-tb-odd: #dce8f0;
+  --ws-forest: #2a7c58;
+  --ws-gold: #c98617;
+  --ws-danger: #c63d2f;
+  --icon-contrast: #f2f7fb;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background-color: var(--ws-bg);
+  color: var(--ws-text);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+}
+
+.ws-card {
+  background-color: var(--ws-surface);
+  border: 1px solid var(--ws-border);
+  border-radius: 1rem;
+}
+
+.ws-card-elevated {
+  background-color: var(--ws-surface-elevated);
+  border: 1px solid var(--ws-border);
+  border-radius: 1rem;
+}
+
+.ws-btn-primary {
+  background: var(--ws-primary);
+  color: var(--ws-on-primary);
+  border: 1px solid var(--ws-primary-border);
+  transition: transform 0.12s ease, background-color 0.15s ease;
+}
+
+.ws-btn-primary:hover:not(:disabled) {
+  background: var(--ws-primary-hover);
+}
+
+.ws-btn-primary:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.ws-btn-secondary {
+  background: var(--ws-surface-elevated);
+  color: var(--ws-text);
+  border: 1px solid var(--ws-border);
+}
+
+.ws-header {
+  background: var(--ws-header-bg);
+  color: var(--ws-on-primary);
+}
+
+.ws-score-col-even {
+  background-color: var(--ws-col-even);
+}
+
+.ws-score-col-odd {
+  background-color: var(--ws-col-odd);
+}
+
+.ws-tb-col-even {
+  background-color: var(--ws-col-tb-even);
+}
+
+.ws-tb-col-odd {
+  background-color: var(--ws-col-tb-odd);
+}
+
+.ws-list-virtual {
+  content-visibility: auto;
+  contain-intrinsic-size: 84px;
+}
+
+/* Safe area padding for mobile WebViews */
+.pb-safe {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 5.25rem);
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}

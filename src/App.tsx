@@ -1,0 +1,1156 @@
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  History,
+  Home,
+  Radio,
+  Settings,
+  Trophy,
+  Upload,
+  Wifi,
+  WifiOff,
+} from 'lucide-react';
+import { BirdAvatar } from './components/BirdAvatar';
+import { ES_STRINGS } from './i18n/es';
+import {
+  createInitialAppState,
+  loadPersistedState,
+  savePersistedState,
+  triggerJsonDownload,
+} from './services/storageService';
+import {
+  mergeIncomingLiveMatch,
+  mergeIncomingMatch,
+  mergeIncomingProfile,
+  relayBackendProvider,
+} from './services/backend/RelayBackendProvider';
+import type { GroupSyncHandle, SyncConnectionState } from './services/backend/BackendTypes';
+import {
+  adminMergeProfiles,
+  adminReassignMatchesForPlayer,
+  adminUnclaimProfile,
+  claimUnclaimedProfile,
+  createClaimedProfile,
+  createUnclaimedProfile,
+  generateStableId,
+  normalizePlayerName,
+} from './engine/profileMergeEngine';
+import {
+  createEmptyDraftScore,
+  draftFromPlayerScore,
+  MAX_PLAYERS,
+} from './engine/scoringEngine';
+import { serializeJsonBackup } from './engine/jsonBackupEngine';
+import { loadEncryptedGroupSeed } from './services/groupSeedService';
+import {
+  checkForAppUpdate,
+  downloadAndInstallApk,
+  FALLBACK_APP_VERSION,
+  type AppVersionInfo,
+  type DownloadProgressEvent,
+  type RemoteUpdateInfo,
+} from './services/updaterService';
+import { UpdateChangelogModal } from './components/UpdateChangelogModal';
+import {
+  markTutorialCompleted,
+  resolveTutorialForSection,
+  type ActiveTutorialResolution,
+} from './features/tutorials/tutorialEngine';
+import { TUTORIAL_BY_SECTION, type TutorialSectionId } from './features/tutorials/tutorialCatalog';
+import { TutorialOverlayModal } from './features/tutorials/TutorialOverlayModal';
+import { AuthAndClaimPanel } from './features/profile/AuthAndClaimPanel';
+import { HomePanel } from './features/home/HomePanel';
+import { NewMatchSetupModal } from './features/scoresheet/NewMatchSetupModal';
+import type {
+  DraftPlayerScoreInput,
+  LiveMatchSession,
+  LocalUserAccount,
+  MatchExpansionsConfig,
+  MatchRecord,
+  PersistedAppState,
+  PlayerMatchScore,
+  PlayerProfile,
+  ThemeMode,
+} from './types/wingscoreTypes';
+
+const ScoreSheetPanel = lazy(() =>
+  import('./features/scoresheet/ScoreSheetPanel').then((m) => ({ default: m.ScoreSheetPanel }))
+);
+const StatsAndRankingsPanel = lazy(() =>
+  import('./features/stats/StatsAndRankingsPanel').then((m) => ({
+    default: m.StatsAndRankingsPanel,
+  }))
+);
+const MatchHistoryPanel = lazy(() =>
+  import('./features/history/MatchHistoryPanel').then((m) => ({ default: m.MatchHistoryPanel }))
+);
+const SettingsPanel = lazy(() =>
+  import('./features/settings/SettingsPanel').then((m) => ({ default: m.SettingsPanel }))
+);
+const ImportBackupModal = lazy(() =>
+  import('./features/importer/ImportBackupModal').then((m) => ({ default: m.ImportBackupModal }))
+);
+const AdminPanelModal = lazy(() =>
+  import('./features/admin/AdminPanelModal').then((m) => ({ default: m.AdminPanelModal }))
+);
+
+type ActiveTab = 'home' | 'history' | 'stats' | 'settings';
+
+export const App: React.FC = () => {
+  const [state, setState] = useState<PersistedAppState>(() => createInitialAppState());
+  const [hydrated, setHydrated] = useState(false);
+  const [activeTab, setActiveTab] = useState<ActiveTab>('home');
+  const [selectedPlayerIds, setSelectedPlayerIds] = useState<string[]>([]);
+  const [showNewMatchSetup, setShowNewMatchSetup] = useState(false);
+  const [activeLiveMatchId, setActiveLiveMatchId] = useState<string | null>(null);
+  const [editingSavedMatchId, setEditingSavedMatchId] = useState<string | null>(null);
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [showAdminModal, setShowAdminModal] = useState(false);
+  const [activeTutorial, setActiveTutorial] = useState<ActiveTutorialResolution | null>(null);
+  const [connState, setConnState] = useState<SyncConnectionState>('offline');
+  const [connMsg, setConnMsg] = useState('Sincronizando...');
+  const [toast, setToast] = useState<string | null>(null);
+  const [updateModalOpen, setUpdateModalOpen] = useState(false);
+  const [currentVersionInfo, setCurrentVersionInfo] = useState<AppVersionInfo>(FALLBACK_APP_VERSION);
+  const [remoteUpdate, setRemoteUpdate] = useState<RemoteUpdateInfo | null>(null);
+  const [isDownloadingApk, setIsDownloadingApk] = useState(false);
+  const [downloadProgress, setDownloadProgress] = useState<DownloadProgressEvent | null>(null);
+
+  const syncHandleRef = useRef<GroupSyncHandle | null>(null);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 3200);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  // 1. Hydrate local persisted state on startup
+  useEffect(() => {
+    let mounted = true;
+    void loadPersistedState().then((loaded) => {
+      if (!mounted) return;
+      setState(loaded);
+      setHydrated(true);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  // 2. Apply theme to document element
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.setAttribute('data-theme', state.settings.themeMode);
+    }
+  }, [state.settings.themeMode]);
+
+  // 3. Debounced persistence write
+  useEffect(() => {
+    if (!hydrated) return;
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => {
+      void savePersistedState(state);
+    }, 180);
+    return () => {
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    };
+  }, [state, hydrated]);
+
+  // 4. Encrypted real-time group relay sync lifecycle
+  const startGroupSync = useCallback((inviteCode: string, memberId: string) => {
+    if (syncHandleRef.current) {
+      syncHandleRef.current.stop();
+      syncHandleRef.current = null;
+    }
+
+    const handle = relayBackendProvider.createGroupSync(inviteCode, memberId, {
+      onStatusChange: (status, message) => {
+        setConnState(status);
+        setConnMsg(message);
+        if (status === 'connected') {
+          // Flush pending offline mutations
+          const current = stateRef.current;
+          if (current.pendingSyncQueue.length > 0) {
+            const profilesToPush: PlayerProfile[] = [];
+            const matchesToPush: MatchRecord[] = [];
+            for (const mut of current.pendingSyncQueue) {
+              if (mut.kind === 'upsert_profile' && current.profiles[mut.entityId]) {
+                profilesToPush.push(current.profiles[mut.entityId]);
+              } else if (mut.kind === 'upsert_match' && current.matches[mut.entityId]) {
+                matchesToPush.push(current.matches[mut.entityId]);
+              } else if (mut.kind === 'update_group_config') {
+                void handle.publishGroupConfig(current.groupConfig);
+              }
+            }
+            if (profilesToPush.length > 0 || matchesToPush.length > 0) {
+              void handle.publishBulk(profilesToPush, matchesToPush);
+            }
+            setState((prev) => ({
+              ...prev,
+              pendingSyncQueue: [],
+              lastSyncedAt: Date.now(),
+            }));
+          }
+        }
+      },
+      onGroupConfigReceived: (remoteCfg) => {
+        setState((prev) => {
+          if (remoteCfg.revision <= prev.groupConfig.revision) return prev;
+          return { ...prev, groupConfig: remoteCfg, lastSyncedAt: Date.now() };
+        });
+      },
+      onProfileReceived: (remoteProfile) => {
+        setState((prev) => {
+          const merged = mergeIncomingProfile(prev.profiles[remoteProfile.id], remoteProfile);
+          if (prev.profiles[remoteProfile.id] === merged) return prev;
+          return {
+            ...prev,
+            profiles: { ...prev.profiles, [merged.id]: merged },
+            lastSyncedAt: Date.now(),
+          };
+        });
+      },
+      onMatchReceived: (remoteMatch) => {
+        setState((prev) => {
+          const merged = mergeIncomingMatch(prev.matches[remoteMatch.id], remoteMatch);
+          if (prev.matches[remoteMatch.id] === merged) return prev;
+          return {
+            ...prev,
+            matches: { ...prev.matches, [merged.id]: merged },
+            lastSyncedAt: Date.now(),
+          };
+        });
+      },
+      onLiveMatchReceived: (remoteSession) => {
+        setState((prev) => {
+          const merged = mergeIncomingLiveMatch(
+            prev.liveMatches[remoteSession.matchId],
+            remoteSession
+          );
+          if (prev.liveMatches[remoteSession.matchId] === merged) return prev;
+          return {
+            ...prev,
+            liveMatches: { ...prev.liveMatches, [merged.matchId]: merged },
+            lastSyncedAt: Date.now(),
+          };
+        });
+      },
+    });
+
+    syncHandleRef.current = handle;
+    void handle.start();
+  }, []);
+
+  const applyEncryptedSeedIfMatching = useCallback(async (inviteCode: string) => {
+    const seed = await loadEncryptedGroupSeed(inviteCode);
+    if (!seed) return;
+    setState((prev) => {
+      const nextProfiles = { ...prev.profiles };
+      let changed = false;
+      for (const sp of seed.profiles) {
+        const merged = mergeIncomingProfile(nextProfiles[sp.id], sp);
+        if (nextProfiles[sp.id] !== merged) {
+          nextProfiles[sp.id] = merged;
+          changed = true;
+        }
+      }
+      const nextMatches = { ...prev.matches };
+      for (const sm of seed.matches) {
+        const merged = mergeIncomingMatch(nextMatches[sm.id], sm);
+        if (nextMatches[sm.id] !== merged) {
+          nextMatches[sm.id] = merged;
+          changed = true;
+        }
+      }
+      if (!changed) return prev;
+      return {
+        ...prev,
+        profiles: nextProfiles,
+        matches: nextMatches,
+      };
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    if (state.groupConfig.inviteCode.trim().length < 4) {
+      setConnState('offline');
+      setConnMsg('Introduce el código de invitación del grupo');
+      return;
+    }
+    const memberId = state.localAccount?.profileId ?? 'guest-browser';
+    void applyEncryptedSeedIfMatching(state.groupConfig.inviteCode);
+    startGroupSync(state.groupConfig.inviteCode, memberId);
+    return () => {
+      syncHandleRef.current?.stop();
+      syncHandleRef.current = null;
+    };
+  }, [
+    hydrated,
+    state.groupConfig.inviteCode,
+    state.localAccount?.profileId,
+    startGroupSync,
+    applyEncryptedSeedIfMatching,
+  ]);
+
+  // 5. Contextual versioned tutorials & delta notices
+  const triggerTutorialIfNeeded = useCallback((sectionId: TutorialSectionId) => {
+    const resolved = resolveTutorialForSection(sectionId, stateRef.current.tutorialProgress);
+    if (resolved) {
+      setActiveTutorial(resolved);
+    }
+  }, []);
+
+  const openTutorialManually = useCallback((sectionId: TutorialSectionId) => {
+    const def = TUTORIAL_BY_SECTION.get(sectionId);
+    if (def) {
+      setActiveTutorial({ mode: 'full', tutorial: def, steps: def.steps });
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated || !state.localAccount) return;
+    if (activeLiveMatchId) {
+      triggerTutorialIfNeeded('scoresheet');
+    } else {
+      triggerTutorialIfNeeded(activeTab);
+    }
+  }, [hydrated, state.localAccount, activeTab, activeLiveMatchId, triggerTutorialIfNeeded]);
+
+  // 5b. Silent automatic update check on startup (opens UpdateChangelogModal if newer version is available)
+  useEffect(() => {
+    if (!hydrated) return;
+    if (
+      typeof import.meta !== 'undefined' &&
+      (import.meta as unknown as { env?: { MODE?: string } }).env?.MODE === 'test'
+    ) {
+      return;
+    }
+    let cancelled = false;
+    void checkForAppUpdate(stateRef.current.settings.updateSourceUrl).then((res) => {
+      if (cancelled) return;
+      setCurrentVersionInfo(res.current);
+      if (res.hasUpdate && res.latest) {
+        setRemoteUpdate(res.latest);
+        setUpdateModalOpen(true);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrated]);
+
+  // 5c. Android hardware/gesture back button handler (step-by-step back navigation like TradeSync PG)
+  useEffect(() => {
+    const win = window as unknown as { __wingscoreHandleBack?: () => boolean };
+    win.__wingscoreHandleBack = () => {
+      if (activeTutorial) {
+        setActiveTutorial(null);
+        return true;
+      }
+      if (updateModalOpen) {
+        setUpdateModalOpen(false);
+        return true;
+      }
+      if (showImportModal) {
+        setShowImportModal(false);
+        return true;
+      }
+      if (showAdminModal) {
+        setShowAdminModal(false);
+        return true;
+      }
+      if (showNewMatchSetup) {
+        setShowNewMatchSetup(false);
+        return true;
+      }
+      if (activeLiveMatchId) {
+        setActiveLiveMatchId(null);
+        setEditingSavedMatchId(null);
+        return true;
+      }
+      if (activeTab !== 'home') {
+        setActiveTab('home');
+        return true;
+      }
+      return false;
+    };
+    return () => {
+      delete win.__wingscoreHandleBack;
+    };
+  }, [
+    activeTutorial,
+    updateModalOpen,
+    showImportModal,
+    showAdminModal,
+    showNewMatchSetup,
+    activeLiveMatchId,
+    activeTab,
+  ]);
+
+  // Helper to publish or queue offline mutation
+  const publishOrQueueProfile = useCallback((profile: PlayerProfile) => {
+    void (async () => {
+      const ok = await syncHandleRef.current?.publishProfile(profile);
+      if (!ok) {
+        setState((prev) => ({
+          ...prev,
+          pendingSyncQueue: [
+            ...prev.pendingSyncQueue,
+            {
+              id: generateStableId('mut'),
+              kind: 'upsert_profile',
+              entityId: profile.id,
+              createdAt: Date.now(),
+            },
+          ],
+        }));
+      }
+    })();
+  }, []);
+
+  const publishOrQueueMatch = useCallback((match: MatchRecord) => {
+    void (async () => {
+      const ok = await syncHandleRef.current?.publishMatch(match);
+      if (!ok) {
+        setState((prev) => ({
+          ...prev,
+          pendingSyncQueue: [
+            ...prev.pendingSyncQueue,
+            {
+              id: generateStableId('mut'),
+              kind: 'upsert_match',
+              entityId: match.id,
+              createdAt: Date.now(),
+            },
+          ],
+        }));
+      }
+    })();
+  }, []);
+
+  // Visible profiles & matches respecting globalModeEnabled master switch
+  const visibleProfiles = useMemo(() => {
+    if (state.groupConfig.globalModeEnabled || !state.localAccount) {
+      return state.profiles;
+    }
+    const allowed = new Set([state.localAccount.profileId, ...state.friendProfileIds]);
+    const filtered: Record<string, PlayerProfile> = {};
+    for (const [id, p] of Object.entries(state.profiles)) {
+      if (allowed.has(id)) filtered[id] = p;
+    }
+    return filtered;
+  }, [state.profiles, state.groupConfig.globalModeEnabled, state.localAccount, state.friendProfileIds]);
+
+  const visibleMatchesList = useMemo(() => {
+    const all = Object.values(state.matches);
+    if (state.groupConfig.globalModeEnabled || !state.localAccount) {
+      return all;
+    }
+    const allowed = new Set([state.localAccount.profileId, ...state.friendProfileIds]);
+    return all.filter((m) => m.participants.some((p) => allowed.has(p.playerId)));
+  }, [state.matches, state.groupConfig.globalModeEnabled, state.localAccount, state.friendProfileIds]);
+
+  // Handlers
+  const handleCompleteSignup = ({
+    inviteCode,
+    account,
+    claimProfileId,
+    openImportAfter,
+  }: {
+    inviteCode: string;
+    account: LocalUserAccount;
+    claimProfileId: string | null;
+    openImportAfter: boolean;
+  }) => {
+    let nextProfiles = { ...state.profiles };
+    let finalProfile: PlayerProfile;
+
+    if (claimProfileId && nextProfiles[claimProfileId]) {
+      const claimRes = claimUnclaimedProfile(nextProfiles, claimProfileId, {
+        displayName: account.displayName,
+        avatarId: account.avatarId,
+        ownerPublicKey: account.ownerPublicKey,
+      });
+      if (!claimRes.ok) {
+        showToast(claimRes.error);
+        return;
+      }
+      nextProfiles = claimRes.profiles;
+      finalProfile = claimRes.claimed;
+    } else if (nextProfiles[account.profileId]) {
+      finalProfile = {
+        ...nextProfiles[account.profileId],
+        displayName: account.displayName,
+        normalizedName: normalizePlayerName(account.displayName),
+        avatarId: account.avatarId,
+        status: 'claimed',
+        ownerPublicKey: account.ownerPublicKey,
+        updatedAt: Date.now(),
+      };
+      nextProfiles[finalProfile.id] = finalProfile;
+    } else {
+      finalProfile = createClaimedProfile(
+        account.displayName,
+        account.avatarId,
+        account.ownerPublicKey,
+        Date.now(),
+        account.profileId
+      );
+      nextProfiles[finalProfile.id] = finalProfile;
+    }
+
+    const finalAccount: LocalUserAccount = {
+      ...account,
+      profileId: finalProfile.id,
+    };
+
+    setState((prev) => ({
+      ...prev,
+      localAccount: finalAccount,
+      groupConfig: {
+        ...prev.groupConfig,
+        inviteCode,
+        adminPublicKey: prev.groupConfig.adminPublicKey ?? (finalAccount.isAdmin ? finalAccount.ownerPublicKey : undefined),
+      },
+      profiles: nextProfiles,
+    }));
+
+    setSelectedPlayerIds([finalProfile.id]);
+    publishOrQueueProfile(finalProfile);
+
+    if (openImportAfter) {
+      setShowImportModal(true);
+    }
+    showToast(
+      claimProfileId
+        ? `¡Bienvenido, ${finalProfile.displayName}! Has heredado tu historial de partidas.`
+        : `¡Cuenta creada como ${finalProfile.displayName}!`
+    );
+  };
+
+  const handleToggleSelectPlayer = (pid: string) => {
+    setSelectedPlayerIds((prev) => {
+      if (prev.includes(pid)) {
+        return prev.filter((id) => id !== pid);
+      }
+      if (prev.length >= MAX_PLAYERS) {
+        showToast(`Máximo ${MAX_PLAYERS} jugadores por partida (Modo Bandada).`);
+        return prev;
+      }
+      return [...prev, pid];
+    });
+  };
+
+  const handleStartLiveMatch = (expansions: MatchExpansionsConfig) => {
+    if (!state.localAccount || selectedPlayerIds.length === 0) return;
+    const now = Date.now();
+    const matchId = generateStableId('match');
+    const draftScores: Record<string, DraftPlayerScoreInput> = {};
+    for (const pid of selectedPlayerIds) {
+      draftScores[pid] = createEmptyDraftScore();
+    }
+
+    const session: LiveMatchSession = {
+      matchId,
+      hostProfileId: state.localAccount.profileId,
+      activeRecorderProfileId: state.localAccount.profileId,
+      startedAt: new Date(now).toISOString().slice(0, 19),
+      expansions,
+      participantIds: [...selectedPlayerIds],
+      draftScores,
+      status: 'active',
+      revision: 1,
+      updatedAt: now,
+    };
+
+    setState((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        defaultOceania: expansions.oceania,
+        defaultAmericas: expansions.americas,
+        defaultEndOfRoundType: expansions.endOfRoundType,
+      },
+      liveMatches: { ...prev.liveMatches, [matchId]: session },
+    }));
+
+    void syncHandleRef.current?.publishLiveMatch(session);
+    setShowNewMatchSetup(false);
+    setEditingSavedMatchId(null);
+    setActiveLiveMatchId(matchId);
+  };
+
+  const handleEditSavedMatch = (match: MatchRecord) => {
+    if (!state.localAccount) return;
+    const draftScores: Record<string, DraftPlayerScoreInput> = {};
+    for (const p of match.participants) {
+      draftScores[p.playerId] = draftFromPlayerScore(p);
+    }
+    const editSession: LiveMatchSession = {
+      matchId: match.id,
+      hostProfileId: match.hostProfileId,
+      activeRecorderProfileId: state.localAccount.profileId,
+      startedAt: match.startedAt,
+      expansions: match.expansions,
+      participantIds: match.participants.map((p) => p.playerId),
+      draftScores,
+      status: 'active',
+      revision: match.revision + 1,
+      updatedAt: Date.now(),
+    };
+    setState((prev) => ({
+      ...prev,
+      liveMatches: { ...prev.liveMatches, [match.id]: editSession },
+    }));
+    setEditingSavedMatchId(match.id);
+    setActiveLiveMatchId(match.id);
+  };
+
+  const handleUpdateLiveDrafts = (nextDrafts: Record<string, DraftPlayerScoreInput>) => {
+    if (!activeLiveMatchId) return;
+    const currentSession = state.liveMatches[activeLiveMatchId];
+    if (!currentSession) return;
+    const updated: LiveMatchSession = {
+      ...currentSession,
+      draftScores: nextDrafts,
+      revision: currentSession.revision + 1,
+      updatedAt: Date.now(),
+    };
+    setState((prev) => ({
+      ...prev,
+      liveMatches: { ...prev.liveMatches, [updated.matchId]: updated },
+    }));
+    if (!editingSavedMatchId) {
+      void syncHandleRef.current?.publishLiveMatch(updated);
+    }
+  };
+
+  const handleTransferRecorder = (nextRecorderProfileId: string) => {
+    if (!activeLiveMatchId) return;
+    const currentSession = state.liveMatches[activeLiveMatchId];
+    if (!currentSession) return;
+    const updated: LiveMatchSession = {
+      ...currentSession,
+      activeRecorderProfileId: nextRecorderProfileId,
+      revision: currentSession.revision + 1,
+      updatedAt: Date.now(),
+    };
+    setState((prev) => ({
+      ...prev,
+      liveMatches: { ...prev.liveMatches, [updated.matchId]: updated },
+    }));
+    void syncHandleRef.current?.publishLiveMatch(updated);
+    const nextName = state.profiles[nextRecorderProfileId]?.displayName ?? 'jugador';
+    showToast(`Control de edición cedido a ${nextName}.`);
+  };
+
+  const handleFinishAndSaveMatch = ({
+    participants,
+    tieBreakerUsed,
+    durationMinutes,
+  }: {
+    participants: PlayerMatchScore[];
+    tieBreakerUsed: boolean;
+    durationMinutes: number;
+  }) => {
+    if (!activeLiveMatchId || !state.localAccount) return;
+    const session = state.liveMatches[activeLiveMatchId];
+    if (!session) return;
+
+    const existing = editingSavedMatchId ? state.matches[editingSavedMatchId] : undefined;
+    const now = Date.now();
+
+    const record: MatchRecord = {
+      id: session.matchId,
+      numberOfPlayers: existing
+        ? Math.max(existing.numberOfPlayers, participants.length)
+        : participants.length,
+      startedAt: session.startedAt,
+      durationMinutes: existing ? existing.durationMinutes : durationMinutes,
+      expansions: session.expansions,
+      participants,
+      hostProfileId: existing?.hostProfileId ?? session.hostProfileId,
+      tieBreakerUsed,
+      source: existing?.source ?? 'live',
+      revision: (existing?.revision ?? 0) + 1,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    };
+
+    const closedSession: LiveMatchSession = {
+      ...session,
+      status: 'finished',
+      revision: session.revision + 1,
+      updatedAt: now,
+    };
+
+    setState((prev) => ({
+      ...prev,
+      matches: { ...prev.matches, [record.id]: record },
+      liveMatches: { ...prev.liveMatches, [closedSession.matchId]: closedSession },
+    }));
+
+    publishOrQueueMatch(record);
+    void syncHandleRef.current?.publishLiveMatch(closedSession);
+
+    setActiveLiveMatchId(null);
+    setEditingSavedMatchId(null);
+    setActiveTab('history');
+    showToast(
+      existing
+        ? 'Partida corregida y sincronizada con todos los participantes.'
+        : connState === 'connected'
+          ? 'Partida guardada y compartida con el grupo.'
+          : 'Partida guardada offline · se sincronizará al volver la red.'
+    );
+  };
+
+  const handleCommitImport = ({
+    newProfiles,
+    matchesToSave,
+    skippedDuplicatesCount,
+  }: {
+    newProfiles: PlayerProfile[];
+    matchesToSave: MatchRecord[];
+    skippedDuplicatesCount: number;
+  }) => {
+    setState((prev) => {
+      const nextProfiles = { ...prev.profiles };
+      for (const p of newProfiles) nextProfiles[p.id] = p;
+      const nextMatches = { ...prev.matches };
+      for (const m of matchesToSave) nextMatches[m.id] = m;
+      return {
+        ...prev,
+        profiles: nextProfiles,
+        matches: nextMatches,
+      };
+    });
+
+    if (newProfiles.length > 0 || matchesToSave.length > 0) {
+      void (async () => {
+        const ok = await syncHandleRef.current?.publishBulk(newProfiles, matchesToSave);
+        if (!ok) {
+          setState((prev) => ({
+            ...prev,
+            pendingSyncQueue: [
+              ...prev.pendingSyncQueue,
+              ...newProfiles.map((p) => ({
+                id: generateStableId('mut'),
+                kind: 'upsert_profile' as const,
+                entityId: p.id,
+                createdAt: Date.now(),
+              })),
+              ...matchesToSave.map((m) => ({
+                id: generateStableId('mut'),
+                kind: 'upsert_match' as const,
+                entityId: m.id,
+                createdAt: Date.now(),
+              })),
+            ],
+          }));
+        }
+      })();
+    }
+
+    showToast(
+      `Importadas ${matchesToSave.length} partida(s) y ${newProfiles.length} perfil(es) nuevo(s)` +
+        (skippedDuplicatesCount > 0 ? ` (${skippedDuplicatesCount} duplicadas omitidas).` : '.')
+    );
+  };
+
+  const handleCreateManualPlayer = (name: string, avatarId: string) => {
+    const created = createUnclaimedProfile(name, avatarId);
+    setState((prev) => ({
+      ...prev,
+      profiles: { ...prev.profiles, [created.id]: created },
+    }));
+    publishOrQueueProfile(created);
+    showToast(`Jugador «${created.displayName}» añadido a la base del grupo.`);
+  };
+
+  const handleUpdateAccountIdentity = (displayName: string, avatarId: string) => {
+    if (!state.localAccount) return;
+    const pid = state.localAccount.profileId;
+    const existing = state.profiles[pid];
+    const updatedProfile: PlayerProfile = existing
+      ? {
+          ...existing,
+          displayName,
+          normalizedName: normalizePlayerName(displayName),
+          avatarId,
+          updatedAt: Date.now(),
+        }
+      : createClaimedProfile(displayName, avatarId, state.localAccount.ownerPublicKey, Date.now(), pid);
+
+    setState((prev) => ({
+      ...prev,
+      localAccount: prev.localAccount
+        ? { ...prev.localAccount, displayName, avatarId }
+        : null,
+      profiles: { ...prev.profiles, [pid]: updatedProfile },
+    }));
+    publishOrQueueProfile(updatedProfile);
+  };
+
+  const handleExportJsonBackup = () => {
+    const json = serializeJsonBackup(Object.values(state.profiles), Object.values(state.matches));
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    triggerJsonDownload(`wingscore-online-backup-${dateStamp}.json`, json);
+    showToast('Copia de seguridad .json exportada.');
+  };
+
+  const handleCheckUpdate = async () => {
+    showToast('Comprobando actualizaciones...');
+    const res = await checkForAppUpdate(state.settings.updateSourceUrl);
+    setCurrentVersionInfo(res.current);
+    if (res.error) {
+      showToast(res.error);
+      return;
+    }
+    if (res.latest) {
+      setRemoteUpdate(res.latest);
+      setUpdateModalOpen(true);
+      if (!res.hasUpdate) {
+        showToast(`Ya tienes la última versión (v${res.current.versionName}).`);
+      }
+    } else {
+      showToast(`Ya tienes la última versión (v${res.current.versionName}).`);
+    }
+  };
+
+  const handleDownloadAndInstallUpdate = async () => {
+    if (!remoteUpdate?.apkUrl || isDownloadingApk) return;
+    setIsDownloadingApk(true);
+    setDownloadProgress({ percent: 0, downloadedBytes: 0, totalBytes: 0 });
+    try {
+      const dl = await downloadAndInstallApk(remoteUpdate.apkUrl, (ev) => {
+        setDownloadProgress(ev);
+      });
+      showToast(dl.message);
+    } finally {
+      setIsDownloadingApk(false);
+    }
+  };
+
+  if (!hydrated) {
+    return (
+      <div className="min-h-screen flex items-center justify-center text-sm font-bold text-[var(--ws-text-muted)]">
+        Cargando WingScore Online...
+      </div>
+    );
+  }
+
+  // First-time signup & 1-to-1 profile claim screen
+  if (!state.localAccount) {
+    return (
+      <>
+        <AuthAndClaimPanel
+          profiles={state.profiles}
+          matches={state.matches}
+          connectionMessage={connMsg}
+          onRefreshGroup={(code) => {
+            setState((prev) => ({
+              ...prev,
+              groupConfig: { ...prev.groupConfig, inviteCode: code },
+            }));
+            void applyEncryptedSeedIfMatching(code);
+            startGroupSync(code, 'signup-probe');
+          }}
+          onCompleteSignup={handleCompleteSignup}
+        />
+        {toast && (
+          <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl bg-[#1a1816] text-white text-xs font-bold shadow-xl border border-white/15">
+            {toast}
+          </div>
+        )}
+      </>
+    );
+  }
+
+  const activeLiveSession = activeLiveMatchId ? state.liveMatches[activeLiveMatchId] : undefined;
+  const liveCount = Object.values(state.liveMatches).filter((s) => s.status === 'active').length;
+
+  return (
+    <div className="min-h-screen flex flex-col">
+      {/* Header */}
+      <header className="ws-header pt-safe sticky top-0 z-30 shadow-md">
+        <div className="max-w-2xl mx-auto px-4 py-3 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <BirdAvatar
+              avatarId={state.localAccount.avatarId}
+              alt={state.localAccount.displayName}
+              size="sm"
+            />
+            <div className="min-w-0">
+              <div className="text-sm font-black leading-tight truncate">
+                {ES_STRINGS.app.name}
+              </div>
+              <div className="text-[10px] opacity-90 flex items-center gap-1 truncate">
+                {connState === 'connected' ? (
+                  <Wifi className="w-3 h-3 shrink-0" />
+                ) : (
+                  <WifiOff className="w-3 h-3 shrink-0" />
+                )}
+                <span className="truncate">{state.localAccount.displayName}</span>
+                {!state.groupConfig.globalModeEnabled && (
+                  <span className="px-1.5 py-0.2 rounded bg-black/25 text-[9px] font-extrabold">
+                    Amigos
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowImportModal(true)}
+              className="p-2 rounded-xl bg-white/15 hover:bg-white/25 transition"
+              title="Importar backup .db / .json"
+              aria-label="Importar backup"
+            >
+              <Upload className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main content */}
+      <main className="flex-1 max-w-2xl w-full mx-auto px-3.5 py-4">
+        <Suspense
+          fallback={
+            <div className="py-12 text-center text-xs font-bold text-[var(--ws-text-muted)]">
+              Cargando módulo...
+            </div>
+          }
+        >
+          {activeLiveSession ? (
+            <ScoreSheetPanel
+              session={activeLiveSession}
+              profiles={state.profiles}
+              currentProfileId={state.localAccount.profileId}
+              isOnline={connState === 'connected'}
+              isEditingSavedMatch={Boolean(editingSavedMatchId)}
+              onUpdateDrafts={handleUpdateLiveDrafts}
+              onTransferRecorder={handleTransferRecorder}
+              onFinishAndSave={handleFinishAndSaveMatch}
+              onExit={() => {
+                setActiveLiveMatchId(null);
+                setEditingSavedMatchId(null);
+              }}
+            />
+          ) : activeTab === 'home' ? (
+            <HomePanel
+              profiles={visibleProfiles}
+              matches={state.matches}
+              liveMatches={state.liveMatches}
+              currentProfileId={state.localAccount.profileId}
+              selectedPlayerIds={selectedPlayerIds}
+              onToggleSelectPlayer={handleToggleSelectPlayer}
+              onStartSetup={() => setShowNewMatchSetup(true)}
+              onJoinLiveMatch={(id) => {
+                setEditingSavedMatchId(null);
+                setActiveLiveMatchId(id);
+              }}
+              onCreateUnclaimedPlayer={handleCreateManualPlayer}
+              onOpenImport={() => setShowImportModal(true)}
+            />
+          ) : activeTab === 'history' ? (
+            <MatchHistoryPanel
+              matches={visibleMatchesList}
+              profiles={state.profiles}
+              currentProfileId={state.localAccount.profileId}
+              isAdmin={state.localAccount.isAdmin}
+              onEditMatch={handleEditSavedMatch}
+            />
+          ) : activeTab === 'stats' ? (
+            <StatsAndRankingsPanel matches={visibleMatchesList} profiles={state.profiles} />
+          ) : (
+            <SettingsPanel
+              account={state.localAccount}
+              groupConfig={state.groupConfig}
+              settings={state.settings}
+              pendingSyncCount={state.pendingSyncQueue.length}
+              connectionMessage={connMsg}
+              onUpdateAccountIdentity={handleUpdateAccountIdentity}
+              onUpdateTheme={(mode: ThemeMode) =>
+                setState((prev) => ({
+                  ...prev,
+                  settings: { ...prev.settings, themeMode: mode },
+                }))
+              }
+              onOpenImport={() => setShowImportModal(true)}
+              onExportJsonBackup={handleExportJsonBackup}
+              onOpenAdmin={() => setShowAdminModal(true)}
+              onOpenTutorial={openTutorialManually}
+              onCheckUpdate={handleCheckUpdate}
+              onToast={showToast}
+            />
+          )}
+        </Suspense>
+      </main>
+
+      {/* Bottom Navigation Bar */}
+      {!activeLiveSession && (
+        <nav
+          aria-label="Navegación principal"
+          className="fixed bottom-0 inset-x-0 z-30 bg-[var(--ws-surface)]/95 backdrop-blur border-t border-[var(--ws-border)]"
+          style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
+        >
+          <div className="max-w-2xl mx-auto grid grid-cols-4 px-2 py-1.5">
+            {(
+              [
+                { id: 'home', label: ES_STRINGS.nav.home, icon: Home, badge: liveCount },
+                { id: 'history', label: ES_STRINGS.nav.history, icon: History, badge: 0 },
+                { id: 'stats', label: ES_STRINGS.nav.stats, icon: Trophy, badge: 0 },
+                { id: 'settings', label: ES_STRINGS.nav.settings, icon: Settings, badge: 0 },
+              ] as const
+            ).map((nav) => {
+              const Icon = nav.icon;
+              const active = activeTab === nav.id;
+              return (
+                <button
+                  key={nav.id}
+                  type="button"
+                  onClick={() => setActiveTab(nav.id)}
+                  className={`py-1.5 rounded-xl flex flex-col items-center gap-0.5 relative transition ${
+                    active ? 'text-[var(--ws-primary)] font-black' : 'text-[var(--ws-text-muted)] font-semibold'
+                  }`}
+                >
+                  <div className="relative">
+                    <Icon className="w-5 h-5" />
+                    {nav.badge > 0 && (
+                      <Radio className="w-3 h-3 text-[var(--ws-primary)] absolute -top-1 -right-2 animate-pulse" />
+                    )}
+                  </div>
+                  <span className="text-[10px]">{nav.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
+
+      {/* Modals */}
+      <NewMatchSetupModal
+        open={showNewMatchSetup}
+        selectedPlayers={selectedPlayerIds
+          .map((id) => state.profiles[id])
+          .filter((p): p is PlayerProfile => Boolean(p))}
+        defaultOceania={state.settings.defaultOceania}
+        defaultAmericas={state.settings.defaultAmericas}
+        defaultEndOfRoundType={state.settings.defaultEndOfRoundType}
+        onStartMatch={handleStartLiveMatch}
+        onClose={() => setShowNewMatchSetup(false)}
+      />
+
+      <Suspense fallback={null}>
+        {showImportModal && (
+          <ImportBackupModal
+            open={showImportModal}
+            existingProfiles={state.profiles}
+            existingMatches={state.matches}
+            hostProfileId={state.localAccount.profileId}
+            onShowImportTutorial={() => openTutorialManually('import')}
+            onCommitImport={handleCommitImport}
+            onClose={() => setShowImportModal(false)}
+          />
+        )}
+
+        {showAdminModal && (
+          <AdminPanelModal
+            open={showAdminModal}
+            groupConfig={state.groupConfig}
+            profiles={state.profiles}
+            matches={state.matches}
+            onUpdateGroupConfig={(nextCfg) => {
+              setState((prev) => ({ ...prev, groupConfig: nextCfg }));
+              void syncHandleRef.current?.publishGroupConfig(nextCfg);
+            }}
+            onAdminUnclaim={(profileId) => {
+              const res = adminUnclaimProfile(state.profiles, profileId);
+              if (!res.ok) return { ok: false, message: res.error };
+              setState((prev) => ({ ...prev, profiles: res.profiles }));
+              publishOrQueueProfile(res.restored);
+              return {
+                ok: true,
+                message: `Perfil «${res.restored.displayName}» desvinculado sin perder partidas.`,
+              };
+            }}
+            onAdminMerge={(sourceId, targetId) => {
+              const res = adminMergeProfiles(state.profiles, state.matches, sourceId, targetId);
+              if (!res.ok) return { ok: false, message: res.error };
+              setState((prev) => ({
+                ...prev,
+                profiles: res.profiles,
+                matches: res.matches,
+              }));
+              void syncHandleRef.current?.publishBulk(
+                Object.values(res.profiles),
+                Object.values(res.matches)
+              );
+              return {
+                ok: true,
+                message: `Perfiles fusionados (${res.updatedMatchesCount} partidas actualizadas).`,
+              };
+            }}
+            onAdminReassignMatch={(matchId, fromId, toId) => {
+              const res = adminReassignMatchesForPlayer(state.matches, [matchId], fromId, toId);
+              if (res.updatedCount === 0) {
+                return { ok: false, message: 'No se pudo reasignar (el jugador destino ya está en esa partida).' };
+              }
+              setState((prev) => ({ ...prev, matches: res.matches }));
+              if (res.matches[matchId]) publishOrQueueMatch(res.matches[matchId]);
+              return { ok: true, message: 'Jugador reasignado en la partida sin pérdida de datos.' };
+            }}
+            onClose={() => setShowAdminModal(false)}
+          />
+        )}
+      </Suspense>
+
+      <TutorialOverlayModal
+        active={activeTutorial}
+        onComplete={() => {
+          if (activeTutorial) {
+            setState((prev) => ({
+              ...prev,
+              tutorialProgress: markTutorialCompleted(
+                prev.tutorialProgress,
+                activeTutorial.tutorial
+              ),
+            }));
+          }
+          setActiveTutorial(null);
+        }}
+      />
+
+      <UpdateChangelogModal
+        open={updateModalOpen}
+        currentVersion={currentVersionInfo}
+        remoteUpdate={remoteUpdate}
+        isDownloading={isDownloadingApk}
+        downloadProgress={downloadProgress}
+        onDownloadAndInstall={handleDownloadAndInstallUpdate}
+        onClose={() => setUpdateModalOpen(false)}
+      />
+
+      {toast && (
+        <div
+          role="status"
+          className="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 max-w-[90vw] px-4 py-2.5 rounded-2xl bg-[#1a1816] text-white text-xs font-bold shadow-xl border border-white/15 text-center"
+        >
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default App;

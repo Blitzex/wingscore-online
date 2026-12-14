@@ -1,0 +1,286 @@
+import React, { useMemo, useState } from 'react';
+import { Check, Play, Radio, Upload, UserCheck, UserPlus, X } from 'lucide-react';
+import { BIRD_AVATARS, DEFAULT_BIRD_AVATAR_ID } from '../../data/birdAvatars';
+import { BirdAvatar } from '../../components/BirdAvatar';
+import { MAX_PLAYERS } from '../../engine/scoringEngine';
+import type { LiveMatchSession, MatchRecord, PlayerProfile } from '../../types/wingscoreTypes';
+
+interface HomePanelProps {
+  profiles: Record<string, PlayerProfile>;
+  matches: Record<string, MatchRecord>;
+  liveMatches: Record<string, LiveMatchSession>;
+  currentProfileId: string;
+  selectedPlayerIds: string[];
+  onToggleSelectPlayer: (profileId: string) => void;
+  onStartSetup: () => void;
+  onJoinLiveMatch: (matchId: string) => void;
+  onCreateUnclaimedPlayer: (name: string, avatarId: string) => void;
+  onOpenImport: () => void;
+}
+
+export const HomePanel: React.FC<HomePanelProps> = ({
+  profiles,
+  matches,
+  liveMatches,
+  currentProfileId,
+  selectedPlayerIds,
+  onToggleSelectPlayer,
+  onStartSetup,
+  onJoinLiveMatch,
+  onCreateUnclaimedPlayer,
+  onOpenImport,
+}) => {
+  const [showAddPlayer, setShowAddPlayer] = useState(false);
+  const [newPlayerName, setNewPlayerName] = useState('');
+  const [newPlayerAvatar, setNewPlayerAvatar] = useState(DEFAULT_BIRD_AVATAR_ID);
+
+  const sortedProfiles = useMemo(() => {
+    const matchCount = new Map<string, number>();
+    for (const m of Object.values(matches)) {
+      for (const p of m.participants) {
+        matchCount.set(p.playerId, (matchCount.get(p.playerId) ?? 0) + 1);
+      }
+    }
+    return Object.values(profiles).sort((a, b) => {
+      if (a.id === currentProfileId) return -1;
+      if (b.id === currentProfileId) return 1;
+      const diff = (matchCount.get(b.id) ?? 0) - (matchCount.get(a.id) ?? 0);
+      if (diff !== 0) return diff;
+      return a.displayName.localeCompare(b.displayName, 'es');
+    });
+  }, [profiles, matches, currentProfileId]);
+
+  const activeLiveSessions = useMemo(
+    () =>
+      Object.values(liveMatches)
+        .filter((s) => s.status === 'active')
+        .sort((a, b) => b.updatedAt - a.updatedAt),
+    [liveMatches]
+  );
+
+  const handleCreatePlayer = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = newPlayerName.trim();
+    if (clean.length < 2) return;
+    onCreateUnclaimedPlayer(clean, newPlayerAvatar);
+    setNewPlayerName('');
+    setNewPlayerAvatar(DEFAULT_BIRD_AVATAR_ID);
+    setShowAddPlayer(false);
+  };
+
+  const canStart = selectedPlayerIds.length >= 1 && selectedPlayerIds.length <= MAX_PLAYERS;
+
+  return (
+    <div className="space-y-4 pb-safe">
+      {/* Banner visual inspirado en WingScore */}
+      <div className="ws-card overflow-hidden relative">
+        <img
+          src="/main_banner.png"
+          alt="WingScore Online"
+          className="w-full h-36 sm:h-44 object-cover"
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/25 to-transparent flex flex-col justify-end p-4">
+          <div className="flex items-end justify-between gap-2">
+            <div className="text-white">
+              <div className="text-lg font-black leading-tight drop-shadow">
+                Nueva partida de Wingspan
+              </div>
+              <div className="text-xs opacity-90">
+                Selecciona de 1 a 7 jugadores ({selectedPlayerIds.length} seleccionados)
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={!canStart}
+              onClick={onStartSetup}
+              className="px-4 py-2.5 rounded-2xl ws-btn-primary text-xs font-black inline-flex items-center gap-1.5 shadow-lg disabled:opacity-45 shrink-0"
+            >
+              <Play className="w-4 h-4 fill-current" />
+              Nueva partida
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Partidas activas en directo */}
+      {activeLiveSessions.length > 0 && (
+        <div className="space-y-2">
+          {activeLiveSessions.map((session) => {
+            const recorderName =
+              profiles[session.activeRecorderProfileId]?.displayName ?? 'Registrador';
+            const isParticipant = session.participantIds.includes(currentProfileId);
+            return (
+              <button
+                key={session.matchId}
+                type="button"
+                onClick={() => onJoinLiveMatch(session.matchId)}
+                className="w-full p-3.5 rounded-2xl bg-[var(--ws-primary-soft)] border border-[var(--ws-primary)] flex items-center justify-between gap-3 text-left"
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-black text-[var(--ws-primary)] flex items-center gap-1.5">
+                    <Radio className="w-4 h-4 animate-pulse" />
+                    {isParticipant ? 'Tienes una partida en directo' : 'Partida del grupo en directo'}
+                  </div>
+                  <div className="text-xs text-[var(--ws-text)] font-bold truncate mt-0.5">
+                    {session.participantIds
+                      .map((pid) => profiles[pid]?.displayName ?? pid)
+                      .join(', ')}
+                  </div>
+                  <div className="text-[10px] text-[var(--ws-text-muted)]">
+                    Registrando: {recorderName}
+                  </div>
+                </div>
+                <span className="px-3 py-1.5 rounded-xl ws-btn-primary text-xs font-extrabold shrink-0">
+                  Abrir
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Acción rápida de importación si todavía no hay historial */}
+      {Object.keys(matches).length === 0 && (
+        <div className="ws-card-elevated p-4 flex items-center justify-between gap-3">
+          <div className="text-xs">
+            <div className="font-extrabold">¿Tienes historial en WingScore?</div>
+            <div className="text-[11px] text-[var(--ws-text-muted)]">
+              Importa tu backup .db o .json para cargar la base del grupo al instante.
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenImport}
+            className="px-3 py-2 rounded-xl ws-btn-primary text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            Importar
+          </button>
+        </div>
+      )}
+
+      {/* Cuadrícula de jugadores (3 columnas estilo WingScore modernizado) */}
+      <div className="flex items-center justify-between px-1">
+        <span className="text-xs font-black uppercase tracking-wider text-[var(--ws-text-muted)]">
+          Jugadores del grupo ({sortedProfiles.length})
+        </span>
+        <button
+          type="button"
+          onClick={() => setShowAddPlayer(true)}
+          className="px-3 py-1.5 rounded-xl ws-btn-secondary text-xs font-extrabold inline-flex items-center gap-1.5"
+        >
+          <UserPlus className="w-3.5 h-3.5 text-[var(--ws-primary)]" />
+          Añadir jugador
+        </button>
+      </div>
+
+      <div className="grid grid-cols-3 gap-2.5">
+        {sortedProfiles.map((profile) => {
+          const selected = selectedPlayerIds.includes(profile.id);
+          const selOrder = selectedPlayerIds.indexOf(profile.id);
+          return (
+            <button
+              key={profile.id}
+              type="button"
+              onClick={() => onToggleSelectPlayer(profile.id)}
+              className={`ws-card p-2 flex flex-col items-center gap-1.5 transition relative ${
+                selected
+                  ? 'ring-2 ring-[var(--ws-primary)] bg-[var(--ws-primary-soft)]'
+                  : 'hover:border-[var(--ws-primary)]/60'
+              }`}
+            >
+              {selected && (
+                <span className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-[var(--ws-primary)] text-[var(--ws-on-primary)] text-[10px] font-black flex items-center justify-center shadow">
+                  {selOrder + 1}
+                </span>
+              )}
+              <div className="w-full aspect-square rounded-xl overflow-hidden border border-[var(--ws-border)] relative">
+                <BirdAvatar
+                  avatarId={profile.avatarId}
+                  alt={profile.displayName}
+                  className="!w-full !h-full !rounded-none"
+                />
+                {profile.status === 'claimed' && (
+                  <span
+                    className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded-md bg-black/65 text-white text-[9px] font-bold inline-flex items-center gap-0.5"
+                    title="Cuenta vinculada"
+                  >
+                    <UserCheck className="w-2.5 h-2.5 text-emerald-400" />
+                    Cuenta
+                  </span>
+                )}
+              </div>
+              <span className="text-xs font-extrabold truncate w-full text-center">
+                {profile.displayName}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Modal añadir jugador manual (unclaimed) */}
+      {showAddPlayer && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-3"
+          onClick={() => setShowAddPlayer(false)}
+        >
+          <form
+            onSubmit={handleCreatePlayer}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md ws-card p-5 space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-black">Añadir jugador al grupo</h3>
+              <button type="button" onClick={() => setShowAddPlayer(false)}>
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-[var(--ws-text-muted)]">
+              Se creará como perfil «Sin cuenta» y acumulará partidas hasta que esa persona se registre y lo reclame.
+            </p>
+            <div className="flex items-center gap-3">
+              <BirdAvatar avatarId={newPlayerAvatar} alt={newPlayerName || 'Nuevo'} size="lg" />
+              <input
+                type="text"
+                maxLength={28}
+                required
+                value={newPlayerName}
+                onChange={(e) => setNewPlayerName(e.target.value)}
+                placeholder="Nombre del jugador"
+                className="flex-1 px-3.5 py-2.5 rounded-xl bg-[var(--ws-bg)] border border-[var(--ws-border)] text-sm font-bold"
+              />
+            </div>
+            <div className="grid grid-cols-6 gap-2 max-h-44 overflow-y-auto p-1">
+              {BIRD_AVATARS.map((bird) => (
+                <button
+                  key={bird.id}
+                  type="button"
+                  onClick={() => setNewPlayerAvatar(bird.id)}
+                  className={`rounded-xl p-0.5 border-2 ${
+                    newPlayerAvatar === bird.id
+                      ? 'border-[var(--ws-primary)]'
+                      : 'border-transparent opacity-80'
+                  }`}
+                >
+                  <img
+                    src={bird.src}
+                    alt={`Ave ${bird.index + 1}`}
+                    loading="lazy"
+                    className="w-full aspect-square object-cover rounded-lg"
+                  />
+                </button>
+              ))}
+            </div>
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-xl ws-btn-primary text-xs font-extrabold inline-flex items-center justify-center gap-1.5"
+            >
+              <Check className="w-4 h-4" />
+              Crear jugador
+            </button>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+};

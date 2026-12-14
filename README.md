@@ -1,0 +1,43 @@
+# WingScore Online
+
+Aplicación móvil Android (Capacitor + React + TypeScript + Java, preparada para iOS) 100 % en español para llevar puntuaciones, partidas en directo, importación de backups y clasificaciones avanzadas de **Wingspan**.
+
+## Novedades
+
+### v1.0.2 (Base inicial cifrada y avisos de actualización en segundo plano)
+- **Base inicial cifrada del grupo:** al introducir el código privado del grupo se descifra automáticamente la base inicial (perfiles `unclaimed` + partidas) para sugerir perfiles en *«¿Alguno de estos perfiles eres tú?»*, manteniendo el acceso vacío para terceros.
+- **Actualizaciones automáticas sin abrir la app:** mismo motor dual de TradeSync PG (`JobScheduler` cada 15 min + `AlarmManager` cada 20 min + `MY_PACKAGE_REPLACED` + `version.json` prioritario sin permisos sensibles), modal de novedades con barra de descarga y diagnóstico de notificaciones/batería en Ajustes.
+- **Navegación atrás paso a paso en Android:** cierra modales y vuelve a Inicio antes de solicitar doble toque para salir.
+
+### v1.0.1 (Código de invitación sin autorrelleno)
+- **Seguridad: código de invitación del grupo vacío al iniciar:** eliminado el código por defecto pre-rellenado (`WINGSPAN-2026`); ahora el campo empieza completamente vacío y bloquea el acceso hasta introducir manualmente el código o PIN privado del grupo.
+
+### v1.0.0 (Lanzamiento inicial)
+- **Fidelidad 100 % a WingScore y Wingspan:** 9 categorías puntuables con sus 12 iconos vectoriales y 33 avatares de pájaros, Expansión de Oceanía (asistente de Néctar gastado por hábitat), Expansión de América (Puntos de los colibríes con valores negativos), Expansión de Asia (Modo Dúo para 2 jugadores y Modo Bandada automático para 6–7 jugadores), tablero de objetivos Mayoría (verde) / Por unidad (azul), desempate por Alimento sobrante y ranking de competición estándar (`1, 2, 2, 4`).
+- **Base compartida privada y perfiles unificados 1 a 1:** sincronización cifrada extremo a extremo (sin servidor ni cuentas externas) protegida por código de invitación del grupo, perfiles `unclaimed` / `claimed` exclusivos con herencia retroactiva de partidas, interruptor maestro (Modo Global ↔ Modo Amigos) y panel de Administración con red de seguridad.
+- **Importación real de WingScore (`.db` SQLite) y respaldo `.json`:** lectura offline de archivos `.db` de WingScore (v4–v19) con mini-tutorial guiado para Android, mapeo obligatorio jugador por jugador, detección inteligente de partidas duplicadas (hasta 7 jugadores) y exportación a `.json`.
+- **Partidas en directo, traspaso de registrador y soporte offline:** un registrador activo con visualización en vivo para participantes vinculados, cesión de control en directo, edición post-partida propagada y cola offline con autosincronización.
+- **Clasificaciones por expansiones y temas:** agrupación por combinación exacta de expansiones + filtros individuales, ranking con rachas, medias por categoría, tabla de posiciones (absolutas y %), comparativa cara a cara, tutoriales versionados con avisos *delta* y temas **Oscuro WingScore** y **Claro Wingspan**.
+
+## Desarrollo, Tests y Compilación
+
+```bash
+# 1. Tests unitarios e integración (Vitest) y bundle web
+npm test
+npm run build
+
+# 2. Sincronizar Capacitor Android
+npx cap sync android
+
+# 3. Tests unitarios nativos Android (JUnit)
+cd android
+./gradlew testSideloadDebugUnitTest
+
+# 4. Compilar APK sideload (o verificar flavor playStore)
+./gradlew assembleSideloadRelease
+./gradlew assemblePlayStoreDebug
+```
+
+## Aviso Legal
+
+WingScore Online es una herramienta comunitaria independiente sin afiliación ni respaldo de Stonemaier Games, Maldito Games ni Feuerland-Spiele.

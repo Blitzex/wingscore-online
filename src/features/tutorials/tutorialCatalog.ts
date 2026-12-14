@@ -1,0 +1,163 @@
+export type TutorialSectionId =
+  | 'home'
+  | 'scoresheet'
+  | 'import'
+  | 'history'
+  | 'stats'
+  | 'settings';
+
+export interface TutorialStepDef {
+  id: string;
+  sinceVersion: string;
+  title: string;
+  body: string;
+  highlightTip?: string;
+}
+
+export interface SectionTutorialDef {
+  sectionId: TutorialSectionId;
+  title: string;
+  subtitle: string;
+  version: string;
+  steps: TutorialStepDef[];
+}
+
+/**
+ * Versioned contextual tutorial catalog (inherited from TradeSync PG).
+ * Rule: Any UI change or new feature must update the relevant section,
+ * bump its `version`, and tag new/modified steps with `sinceVersion` so existing
+ * users see only a concise delta notice instead of repeating the full guide.
+ */
+export const SECTION_TUTORIALS: readonly SectionTutorialDef[] = [
+  {
+    sectionId: 'home',
+    title: 'Inicio y Perfiles del Grupo',
+    subtitle: 'Selección de jugadores, cuentas vinculadas y partidas en vivo',
+    version: '1.0.0',
+    steps: [
+      {
+        id: 'home-global-base',
+        sinceVersion: '1.0.0',
+        title: 'Base compartida del grupo',
+        body: 'Todos los jugadores del grupo comparten la misma base privada protegida por código de invitación. Los perfiles sin cuenta aparecen etiquetados como «Sin cuenta» hasta que su dueño se registre y los reclame.',
+      },
+      {
+        id: 'home-start-match',
+        sinceVersion: '1.0.0',
+        title: 'Nueva partida de 1 a 7 jugadores',
+        body: 'Toca los avatares de los jugadores que van a jugar (de 1 a 7) y pulsa «Nueva partida». A partir de 6 jugadores se activa automáticamente el Modo Bandada de la Expansión de Asia.',
+      },
+      {
+        id: 'home-live-banner',
+        sinceVersion: '1.0.0',
+        title: 'Partidas en directo',
+        body: 'Si alguien del grupo inicia una partida en la que participas, verás un aviso arriba para seguir las puntuaciones en tiempo real desde tu móvil.',
+      },
+    ],
+  },
+  {
+    sectionId: 'import',
+    title: 'Cómo importar tu historial desde WingScore',
+    subtitle: 'Guía paso a paso en Android para archivos .db y respaldos .json',
+    version: '1.0.0',
+    steps: [
+      {
+        id: 'import-android-export',
+        sinceVersion: '1.0.0',
+        title: 'Paso 1: Exporta el backup desde WingScore',
+        body: 'Android impide leer los datos internos privados de otra app. Abre tu app WingScore original → pulsa el menú (⋮) arriba a la derecha → «Backup» → «Create Backup» y guárdalo en Descargas o Documentos (creará un archivo «backup_wingscore_...db»).',
+        highlightTip: 'También puedes importar archivos .json exportados desde WingScore Online.',
+      },
+      {
+        id: 'import-player-mapping',
+        sinceVersion: '1.0.0',
+        title: 'Paso 2: Mapeo jugador por jugador',
+        body: 'Al abrir el archivo, la app te preguntará uno por uno por cada jugador encontrado para fusionarlo con un perfil existente o crear uno nuevo sin duplicados. Si fusionas con un jugador que ya tiene cuenta, sus partidas nuevas se sincronizarán automáticamente con él.',
+      },
+      {
+        id: 'import-duplicate-check',
+        sinceVersion: '1.0.0',
+        title: 'Paso 3: Revisión de partidas duplicadas',
+        body: 'Si alguna partida coincide exactamente con otra ya guardada (fecha, jugadores, expansiones y puntuaciones), podrás compararlas y elegir si omitirla o guardarla aparte.',
+      },
+    ],
+  },
+  {
+    sectionId: 'scoresheet',
+    title: 'Hoja de Puntuación y En Vivo',
+    subtitle: 'Asistentes de Néctar/Rondas, negativos en Colibríes y traspaso',
+    version: '1.0.0',
+    steps: [
+      {
+        id: 'score-assistants',
+        sinceVersion: '1.0.0',
+        title: 'Asistentes interactivos y ayuda de reglas',
+        body: 'Pulsa cualquier icono de la izquierda para consultar la regla oficial de esa fila. En Objetivos de fin de ronda (Mayoría verde) y Néctar gastado (Expansión de Oceanía), toca una celda para abrir el asistente automático de puestos y empates.',
+      },
+      {
+        id: 'score-hummingbirds',
+        sinceVersion: '1.0.0',
+        title: 'Puntos de los colibríes y Alimento sobrante',
+        body: 'En la Expansión de América, «Puntos de los colibríes» permite valores negativos (ej. -2). «Alimento sobrante» no suma al total y solo se usa para resolver empates.',
+      },
+      {
+        id: 'score-recorder-handoff',
+        sinceVersion: '1.0.0',
+        title: 'Un registrador activo y traspaso en directo',
+        body: 'Solo el registrador activo edita las casillas para evitar conflictos mientras el resto ve la partida en vivo. Puedes ceder el control de edición en cualquier momento a otro jugador con cuenta vinculada.',
+      },
+    ],
+  },
+  {
+    sectionId: 'history',
+    title: 'Historial de Partidas',
+    subtitle: 'Consulta, filtros y edición controlada por el anfitrión',
+    version: '1.0.0',
+    steps: [
+      {
+        id: 'history-browse',
+        sinceVersion: '1.0.0',
+        title: 'Detalle completo y edición propagada',
+        body: 'Toca cualquier partida para ver su desglose completo por categoría y expansiones. Si fuiste el anfitrión, puedes corregir cualquier error tras guardarla y la corrección se sincronizará con todos los participantes.',
+      },
+    ],
+  },
+  {
+    sectionId: 'stats',
+    title: 'Clasificaciones y Estadísticas',
+    subtitle: 'Agrupación por combinación exacta de expansiones y cara a cara',
+    version: '1.0.0',
+    steps: [
+      {
+        id: 'stats-expansion-groups',
+        sinceVersion: '1.0.0',
+        title: 'Vista global y agrupación por expansiones',
+        body: 'Cambia con un toque entre la vista global y cualquier combinación exacta de expansiones jugadas (p. ej. Oceanía, Oceanía + América, Oceanía + Asia Dúo...), o aplica filtros individuales por expansión y número de jugadores.',
+      },
+      {
+        id: 'stats-h2h',
+        sinceVersion: '1.0.0',
+        title: 'Ranking, récords y comparativa cara a cara',
+        body: 'Explora victorias, porcentaje de victoria, rachas, tabla de posiciones (absolutas y en %), medias por categoría y enfrentamientos directos entre dos jugadores.',
+      },
+    ],
+  },
+  {
+    sectionId: 'settings',
+    title: 'Ajustes, Respaldo y Administración',
+    subtitle: 'Temas, copia JSON, actualizaciones y herramientas de grupo',
+    version: '1.0.0',
+    steps: [
+      {
+        id: 'settings-themes-backup',
+        sinceVersion: '1.0.0',
+        title: 'Temas, copia JSON y tutoriales',
+        body: 'Alterna entre el tema Oscuro (WingScore) y el Claro (caja de Wingspan), exporta tu copia de seguridad en JSON en cualquier momento o vuelve a consultar cualquier tutorial.',
+      },
+    ],
+  },
+];
+
+export const TUTORIAL_BY_SECTION = new Map<TutorialSectionId, SectionTutorialDef>(
+  SECTION_TUTORIALS.map((t) => [t.sectionId, t])
+);
