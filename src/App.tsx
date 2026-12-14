@@ -150,7 +150,7 @@ export const App: React.FC = () => {
     }
   }, [state.settings.themeMode]);
 
-  // 3. Debounced persistence write
+  // 3. Debounced persistence write + immediate flush when backgrounded/pagehide
   useEffect(() => {
     if (!hydrated) return;
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
@@ -161,6 +161,31 @@ export const App: React.FC = () => {
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     };
   }, [state, hydrated]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    const flushNow = () => {
+      void savePersistedState(stateRef.current);
+    };
+    const onVisibility = () => {
+      if (document.hidden) {
+        flushNow();
+      } else {
+        syncHandleRef.current?.forceRefresh();
+      }
+    };
+    const onOnline = () => {
+      syncHandleRef.current?.forceRefresh();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', flushNow);
+    window.addEventListener('online', onOnline);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', flushNow);
+      window.removeEventListener('online', onOnline);
+    };
+  }, [hydrated]);
 
   // 4. Encrypted real-time group relay sync lifecycle
   const startGroupSync = useCallback((inviteCode: string, memberId: string) => {
@@ -323,7 +348,7 @@ export const App: React.FC = () => {
     }
   }, [hydrated, state.localAccount, activeTab, activeLiveMatchId, triggerTutorialIfNeeded]);
 
-  // 5b. Silent automatic update check on startup (opens UpdateChangelogModal if newer version is available)
+  // 5b. Silent automatic update check on startup, foreground resume & reconnect (zero background polling)
   useEffect(() => {
     if (!hydrated) return;
     if (
@@ -333,16 +358,40 @@ export const App: React.FC = () => {
       return;
     }
     let cancelled = false;
-    void checkForAppUpdate(stateRef.current.settings.updateSourceUrl).then((res) => {
-      if (cancelled) return;
-      setCurrentVersionInfo(res.current);
-      if (res.hasUpdate && res.latest) {
-        setRemoteUpdate(res.latest);
-        setUpdateModalOpen(true);
-      }
-    });
+    let lastCheckedAt = 0;
+
+    const runCheckIfDue = (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastCheckedAt < 120_000) return;
+      lastCheckedAt = now;
+      void checkForAppUpdate(stateRef.current.settings.updateSourceUrl).then((res) => {
+        if (cancelled) return;
+        setCurrentVersionInfo(res.current);
+        if (res.hasUpdate && res.latest) {
+          setRemoteUpdate(res.latest);
+          setUpdateModalOpen(true);
+        }
+      });
+    };
+
+    runCheckIfDue(true);
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') runCheckIfDue(false);
+    };
+    const onOnline = () => runCheckIfDue(true);
+
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('online', onOnline);
+    const interval = setInterval(() => {
+      if (!document.hidden) runCheckIfDue(false);
+    }, 15 * 60_000);
+
     return () => {
       cancelled = true;
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('online', onOnline);
+      clearInterval(interval);
     };
   }, [hydrated]);
 

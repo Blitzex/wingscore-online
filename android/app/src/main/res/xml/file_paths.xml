@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<paths xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Scoped strictly to internal cache/updates/ — never expose external storage root -->
-    <cache-path name="updates" path="updates/" />
-</paths>

@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Scoped strictly to sideload distribution; excluded automatically from playStore flavor -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-
+    <!-- Zero dangerous/dropper permissions: updates open official GitHub HTTPS release in browser -->
     <application>
         <service
             android:name=".UpdateCheckWorker"

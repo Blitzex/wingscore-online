@@ -145,8 +145,8 @@ export const SECTION_TUTORIALS: readonly SectionTutorialDef[] = [
   {
     sectionId: 'settings',
     title: 'Ajustes, Respaldo y Administración',
-    subtitle: 'Temas, copia JSON, actualizaciones OTA y herramientas de grupo',
-    version: '1.0.3',
+    subtitle: 'Temas, copia JSON, actualizaciones y herramientas de grupo',
+    version: '1.0.5',
     steps: [
       {
         id: 'settings-themes-backup',
@@ -156,9 +156,9 @@ export const SECTION_TUTORIALS: readonly SectionTutorialDef[] = [
       },
       {
         id: 'settings-ota-updates',
-        sinceVersion: '1.0.3',
-        title: 'Avisos automáticos de actualización',
-        body: 'En Android, la app comprueba actualizaciones en segundo plano sin abrirla. Desde esta sección puedes ver el estado de las notificaciones, forzar un chequeo o abrir los ajustes de batería.',
+        sinceVersion: '1.0.5',
+        title: 'Avisos automáticos y descarga segura',
+        body: 'En Android, la app sigue avisando en segundo plano cuando hay una nueva versión. Al pulsar «Descargar actualización» se abre el enlace oficial HTTPS en tu navegador para actualizar sin pedir permisos de instalación a la app.',
       },
     ],
   },

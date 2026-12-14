@@ -4,6 +4,10 @@ Aplicación móvil Android (Capacitor + React + TypeScript + Java, preparada par
 
 ## Novedades
 
+### v1.0.5 (Permisos mínimos anti Play Protect y mejoras de calidad de vida)
+- **Permisos mínimos para Play Protect:** retirados por completo `REQUEST_INSTALL_PACKAGES`, `FileProvider` y el descargador interno de APK; la app solicita únicamente `INTERNET` y notificaciones opcionales, abriendo las actualizaciones oficiales HTTPS de GitHub en el navegador (manteniendo intactos los avisos automáticos en segundo plano).
+- **Calidad de vida:** guardado inmediato al pasar a segundo plano, refresco instantáneo de sincronización y avisos al volver a primer plano o recuperar conexión, y firma APK limpia sin bloque VCS.
+
 ### v1.0.4 (Eliminación definitiva de falsos positivos de Play Protect)
 - **APK 100 % limpia en `assets/`:** retirados el binario `.wasm` y la semilla cifrada del interior de la APK (se descargan bajo demanda por HTTPS solo cuando se usan).
 - **Endurecimiento de firma y actualizador:** `FileProvider` limitado estrictamente a caché interna, firma APK v1+v2+v3 limpia sin `META-INF` sin firmar, lista blanca de dominios oficiales y verificación del paquete antes de instalar.

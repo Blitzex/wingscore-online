@@ -131,15 +131,22 @@ export const UpdateChangelogModal: React.FC<UpdateChangelogModalProps> = ({
 
         <div className="p-4 border-t border-[var(--ws-border)] bg-[var(--ws-surface-muted)] flex flex-col gap-2">
           {hasUpdate ? (
-            <button
-              type="button"
-              disabled={isDownloading}
-              onClick={onDownloadAndInstall}
-              className="w-full py-3 rounded-xl ws-btn-primary font-extrabold text-sm flex items-center justify-center gap-2 disabled:opacity-60"
-            >
-              <Download className="w-4 h-4" />
-              {isDownloading ? 'Descargando...' : `Actualizar a v${remoteUpdate.versionName}`}
-            </button>
+            <div className="space-y-1.5">
+              <button
+                type="button"
+                disabled={isDownloading}
+                onClick={onDownloadAndInstall}
+                className="w-full py-3 rounded-xl ws-btn-primary font-extrabold text-sm flex items-center justify-center gap-2 disabled:opacity-60"
+              >
+                <Download className="w-4 h-4" />
+                {isDownloading
+                  ? 'Abriendo descarga...'
+                  : `Descargar actualización v${remoteUpdate.versionName}`}
+              </button>
+              <p className="text-[10px] text-center text-[var(--ws-text-muted)]">
+                Se descarga desde el enlace oficial HTTPS en tu navegador · toca el archivo para actualizar
+              </p>
+            </div>
           ) : (
             <div className="w-full py-2.5 rounded-xl bg-emerald-500/15 text-emerald-500 font-extrabold text-xs flex items-center justify-center gap-1.5">
               <CheckCircle2 className="w-4 h-4" />

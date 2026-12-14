@@ -119,6 +119,8 @@ class RelayGroupSyncHandle implements GroupSyncHandle {
           }
           if (this.paused) {
             this.resumeConnections();
+          } else {
+            this.forceRefresh();
           }
         }
       };
