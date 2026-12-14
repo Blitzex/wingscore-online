@@ -103,8 +103,8 @@ export const SECTION_TUTORIALS: readonly SectionTutorialDef[] = [
   {
     sectionId: 'scoresheet',
     title: 'Hoja de Puntuación y En Vivo',
-    subtitle: 'Asistentes de Néctar/Rondas, negativos en Colibríes y traspaso',
-    version: '1.0.0',
+    subtitle: 'Asistentes de Néctar/Rondas, negativos en Colibríes, traspaso y borrado',
+    version: '1.0.7',
     steps: [
       {
         id: 'score-assistants',
@@ -124,19 +124,31 @@ export const SECTION_TUTORIALS: readonly SectionTutorialDef[] = [
         title: 'Un registrador activo y traspaso en directo',
         body: 'Solo el registrador activo edita las casillas para evitar conflictos mientras el resto ve la partida en vivo. Puedes ceder el control de edición en cualquier momento a otro jugador con cuenta vinculada.',
       },
+      {
+        id: 'score-cancel-live',
+        sinceVersion: '1.0.7',
+        title: 'Borrar una partida en curso',
+        body: 'Si creaste una partida de prueba o queréis cancelarla, pulsa «Borrar» en la hoja de puntuación o el icono de papelera en el aviso de Inicio. Tras confirmar, se cancela para todos y puedes iniciar otra al instante.',
+      },
     ],
   },
   {
     sectionId: 'history',
     title: 'Historial de Partidas',
-    subtitle: 'Consulta, filtros y edición controlada por el anfitrión',
-    version: '1.0.0',
+    subtitle: 'Consulta, filtros, corrección y borrado seguro',
+    version: '1.0.7',
     steps: [
       {
         id: 'history-browse',
         sinceVersion: '1.0.0',
         title: 'Detalle completo y edición propagada',
         body: 'Toca cualquier partida para ver su desglose completo por categoría y expansiones. Si fuiste el anfitrión, puedes corregir cualquier error tras guardarla y la corrección se sincronizará con todos los participantes.',
+      },
+      {
+        id: 'history-delete-match',
+        sinceVersion: '1.0.7',
+        title: 'Borrar partidas guardadas con aviso de seguridad',
+        body: 'Al desplegar una partida, pulsa «Borrar partida» y confirma en el aviso de seguridad. La eliminación se sincroniza con el grupo y recalcula automáticamente las clasificaciones y estadísticas.',
       },
     ],
   },

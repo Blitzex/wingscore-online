@@ -1,12 +1,11 @@
 {
-  "versionName": "1.0.6",
-  "versionCode": 7,
-  "apkUrl": "https://github.com/Blitzex/wingscore-online/releases/download/v1.0.6/WingScore-Online.apk",
-  "releaseNotes": "Perfiles ocultos (en Inicio, Estadísticas y Ajustes), mejora de sincronización de cuentas vinculadas y versión instalable PWA para iPhone (iOS) con sincronización en directo.",
+  "versionName": "1.0.7",
+  "versionCode": 8,
+  "apkUrl": "https://github.com/Blitzex/wingscore-online/releases/download/v1.0.7/WingScore-Online.apk",
+  "releaseNotes": "Borrado seguro (con confirmación y sincronizado) de partidas en curso desde Inicio o la hoja de puntuación y de partidas guardadas desde el Historial.",
   "highlights": [
-    "Perfiles ocultos: oculta en tu dispositivo los perfiles del grupo que no usas (con o sin cuenta) y gestiónalos/desocúltalos en Ajustes → Perfiles ocultos",
-    "Sincronización de cuentas: re-anuncio automático del perfil vinculado al conectar y lista de cuentas ya vinculadas en el registro",
-    "Versión instalable para iPhone (iOS): PWA offline en GitHub Pages con iconos, guía de instalación en Safari y tutoriales adaptados"
+    "Partidas en curso: botón Borrar en Inicio y en la hoja de puntuación con aviso de seguridad para cancelar pruebas o partidas activas",
+    "Partidas guardadas: borrado con modal de confirmación y sincronización tombstone en el Historial (recalcula estadísticas sin resucitar al reconectar)"
   ],
-  "publishedAt": "2026-12-14T20:52:00Z"
+  "publishedAt": "2026-12-14T21:39:00Z"
 }

@@ -20,7 +20,9 @@ export function buildWingScoreOnlineJsonBackup(
     schemaVersion: CURRENT_BACKUP_SCHEMA_VERSION,
     exportedAt: new Date().toISOString(),
     profiles: [...profiles].sort((a, b) => a.displayName.localeCompare(b.displayName, 'es')),
-    matches: [...matches].sort((a, b) => a.startedAt.localeCompare(b.startedAt)),
+    matches: matches
+      .filter((m) => !m.deleted)
+      .sort((a, b) => a.startedAt.localeCompare(b.startedAt)),
   };
 }
 

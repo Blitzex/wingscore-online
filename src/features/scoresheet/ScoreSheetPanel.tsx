@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRightLeft,
   Calculator,
@@ -7,6 +8,7 @@ import {
   Eye,
   HelpCircle,
   Radio,
+  Trash2,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -40,6 +42,7 @@ interface ScoreSheetPanelProps {
   session: LiveMatchSession;
   profiles: Record<string, PlayerProfile>;
   currentProfileId: string;
+  isAdmin?: boolean;
   isOnline: boolean;
   isEditingSavedMatch?: boolean;
   onUpdateDrafts: (nextDrafts: Record<string, DraftPlayerScoreInput>) => void;
@@ -49,6 +52,7 @@ interface ScoreSheetPanelProps {
     tieBreakerUsed: boolean;
     durationMinutes: number;
   }) => void;
+  onCancelLiveMatch?: () => void;
   onExit: () => void;
 }
 
@@ -68,20 +72,30 @@ export const ScoreSheetPanel: React.FC<ScoreSheetPanelProps> = ({
   session,
   profiles,
   currentProfileId,
+  isAdmin = false,
   isOnline,
   isEditingSavedMatch = false,
   onUpdateDrafts,
   onTransferRecorder,
   onFinishAndSave,
+  onCancelLiveMatch,
   onExit,
 }) => {
   const [assistantKind, setAssistantKind] = useState<PlacementAssistantKind | null>(null);
   const [ruleInfo, setRuleInfo] = useState<{ title: string; body: string } | null>(null);
   const [showTransferModal, setShowTransferModal] = useState(false);
+  const [showCancelConfirm, setShowCancelConfirm] = useState(false);
   const [calculated, setCalculated] = useState(false);
   const [tieBreakerAlert, setTieBreakerAlert] = useState(false);
 
   const canEdit = session.activeRecorderProfileId === currentProfileId;
+  const canCancelLive =
+    !isEditingSavedMatch &&
+    Boolean(onCancelLiveMatch) &&
+    (canEdit ||
+      isAdmin ||
+      session.hostProfileId === currentProfileId ||
+      session.participantIds.includes(currentProfileId));
   const activeRecorderName =
     profiles[session.activeRecorderProfileId]?.displayName ?? 'Registrador';
 
@@ -516,10 +530,21 @@ export const ScoreSheetPanel: React.FC<ScoreSheetPanelProps> = ({
           <button
             type="button"
             onClick={onExit}
-            className="px-4 py-3 rounded-2xl ws-btn-secondary text-xs font-extrabold"
+            className="px-3.5 py-3 rounded-2xl ws-btn-secondary text-xs font-extrabold"
           >
             Salir
           </button>
+          {canCancelLive && (
+            <button
+              type="button"
+              onClick={() => setShowCancelConfirm(true)}
+              aria-label="Borrar partida en curso"
+              className="px-3.5 py-3 rounded-2xl bg-[var(--ws-danger)]/15 text-[var(--ws-danger)] border border-[var(--ws-danger)]/40 text-xs font-extrabold inline-flex items-center justify-center gap-1"
+            >
+              <Trash2 className="w-4 h-4" />
+              Borrar
+            </button>
+          )}
           <button
             type="button"
             onClick={handleCalculateAndSave}
@@ -530,8 +555,20 @@ export const ScoreSheetPanel: React.FC<ScoreSheetPanelProps> = ({
           </button>
         </div>
       ) : (
-        <div className="ws-card-elevated p-3.5 text-xs text-center text-[var(--ws-text-muted)]">
-          Solo <strong>{activeRecorderName}</strong> puede editar las casillas ahora mismo. Los cambios aparecen aquí en tiempo real.
+        <div className="ws-card-elevated p-3.5 space-y-2 text-xs text-center text-[var(--ws-text-muted)]">
+          <div>
+            Solo <strong>{activeRecorderName}</strong> puede editar las casillas ahora mismo. Los cambios aparecen aquí en tiempo real.
+          </div>
+          {canCancelLive && (
+            <button
+              type="button"
+              onClick={() => setShowCancelConfirm(true)}
+              className="px-3.5 py-2 rounded-xl bg-[var(--ws-danger)]/15 text-[var(--ws-danger)] border border-[var(--ws-danger)]/40 text-xs font-extrabold inline-flex items-center justify-center gap-1.5"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              Borrar partida en curso
+            </button>
+          )}
         </div>
       )}
 
@@ -598,6 +635,52 @@ export const ScoreSheetPanel: React.FC<ScoreSheetPanelProps> = ({
             >
               Entendido
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Cancel Live Match Modal */}
+      {showCancelConfirm && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+          onClick={() => setShowCancelConfirm(false)}
+        >
+          <div
+            className="w-full max-w-sm ws-card p-5 space-y-3.5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-[var(--ws-danger)]/15 text-[var(--ws-danger)] flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h3 className="text-base font-black leading-tight">
+                  ¿Eliminar esta partida en curso?
+                </h3>
+                <p className="text-xs text-[var(--ws-text-muted)] mt-1 leading-relaxed">
+                  Se cancelará para todos los participantes y se perderán las puntuaciones introducidas hasta ahora. Podrás empezar una partida nueva al instante.
+                </p>
+              </div>
+            </div>
+            <div className="flex gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowCancelConfirm(false)}
+                className="flex-1 py-2.5 rounded-xl ws-btn-secondary text-xs font-extrabold"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowCancelConfirm(false);
+                  onCancelLiveMatch?.();
+                }}
+                className="flex-1 py-2.5 rounded-xl bg-[var(--ws-danger)] text-white text-xs font-extrabold"
+              >
+                Sí, eliminar
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -121,6 +121,9 @@ export interface MatchRecord {
   revision: number;
   createdAt: number;
   updatedAt: number;
+  /** Synced deletion tombstone so relays and remote seed never resurrect a deleted match. */
+  deleted?: boolean;
+  deletedAt?: number;
 }
 
 /**

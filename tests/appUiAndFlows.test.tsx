@@ -11,6 +11,8 @@ import {
   resolveTutorialForSection,
 } from '../src/features/tutorials/tutorialEngine';
 import { TUTORIAL_BY_SECTION } from '../src/features/tutorials/tutorialCatalog';
+import { mergeIncomingMatch } from '../src/services/backend/RelayBackendProvider';
+import { buildWingScoreOnlineJsonBackup } from '../src/engine/jsonBackupEngine';
 
 describe('WingScore Online — UI & End-to-End Flows', () => {
   beforeEach(() => {
@@ -205,5 +207,64 @@ describe('WingScore Online — UI & End-to-End Flows', () => {
     // Return to Inicio and confirm Invitado Dos is visible again
     fireEvent.click(screen.getByRole('button', { name: /^Inicio$/i }));
     expect(await screen.findByRole('button', { name: /Invitado Dos/i })).toBeInTheDocument();
+
+    // Start a live test match, exit back to Inicio, and delete the active live match via confirmation modal
+    fireEvent.click(screen.getByRole('button', { name: /Nueva partida/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Empezar partida/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Salir$/i }));
+
+    // Active live banner should appear with delete button
+    expect(await screen.findByText(/Tienes una partida en directo/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Borrar partida en curso/i }));
+    expect(await screen.findByText(/¿Eliminar partida en curso\?/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Sí, eliminar/i }));
+    await waitFor(() => {
+      expect(screen.queryByText(/Tienes una partida en directo/i)).not.toBeInTheDocument();
+    });
+
+    // Delete the saved match from Historial with mandatory safety confirmation
+    fireEvent.click(screen.getByRole('button', { name: /^Historial$/i }));
+    fireEvent.click(await screen.findByText(/50 pts/i));
+    fireEvent.click(await screen.findByRole('button', { name: /Borrar partida/i }));
+    expect(await screen.findByText(/¿Eliminar esta partida guardada\?/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Sí, eliminar partida/i }));
+    expect(await screen.findByText(/Aún no hay partidas en el historial/i)).toBeInTheDocument();
+  });
+
+  it('prevents older relay/seed snapshots from resurrecting a deleted match tombstone and excludes it from JSON export', () => {
+    const original = {
+      id: 'seed-m-99',
+      numberOfPlayers: 2,
+      startedAt: '2026-10-01T12:00:00',
+      durationMinutes: 45,
+      expansions: {
+        oceania: true,
+        americas: false,
+        duetMode: false,
+        flockMode: false,
+        endOfRoundType: 'MAJORITY_OF_TARGETED_ITEM' as const,
+      },
+      participants: [],
+      hostProfileId: 'p1',
+      tieBreakerUsed: false,
+      source: 'live' as const,
+      revision: 1,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    const tombstone = {
+      ...original,
+      deleted: true,
+      deletedAt: 5000,
+      revision: 2,
+      updatedAt: 5000,
+    };
+
+    const merged = mergeIncomingMatch(tombstone, original);
+    expect(merged.deleted).toBe(true);
+    expect(merged.revision).toBe(2);
+
+    const backup = buildWingScoreOnlineJsonBackup([], [tombstone]);
+    expect(backup.matches).toHaveLength(0);
   });
 });

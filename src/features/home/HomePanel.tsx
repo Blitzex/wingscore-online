@@ -1,5 +1,16 @@
 import React, { useMemo, useState } from 'react';
-import { Check, EyeOff, Play, Radio, Upload, UserCheck, UserPlus, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  Check,
+  EyeOff,
+  Play,
+  Radio,
+  Trash2,
+  Upload,
+  UserCheck,
+  UserPlus,
+  X,
+} from 'lucide-react';
 import { BIRD_AVATARS, DEFAULT_BIRD_AVATAR_ID } from '../../data/birdAvatars';
 import { BirdAvatar } from '../../components/BirdAvatar';
 import { MAX_PLAYERS } from '../../engine/scoringEngine';
@@ -10,6 +21,7 @@ interface HomePanelProps {
   matches: Record<string, MatchRecord>;
   liveMatches: Record<string, LiveMatchSession>;
   currentProfileId: string;
+  isAdmin?: boolean;
   selectedPlayerIds: string[];
   hiddenProfileIds: string[];
   onToggleSelectPlayer: (profileId: string) => void;
@@ -17,6 +29,7 @@ interface HomePanelProps {
   onOpenSettings: () => void;
   onStartSetup: () => void;
   onJoinLiveMatch: (matchId: string) => void;
+  onCancelLiveMatch: (matchId: string) => void;
   onCreateUnclaimedPlayer: (name: string, avatarId: string) => void;
   onOpenImport: () => void;
 }
@@ -26,6 +39,7 @@ export const HomePanel: React.FC<HomePanelProps> = ({
   matches,
   liveMatches,
   currentProfileId,
+  isAdmin = false,
   selectedPlayerIds,
   hiddenProfileIds,
   onToggleSelectPlayer,
@@ -33,11 +47,13 @@ export const HomePanel: React.FC<HomePanelProps> = ({
   onOpenSettings,
   onStartSetup,
   onJoinLiveMatch,
+  onCancelLiveMatch,
   onCreateUnclaimedPlayer,
   onOpenImport,
 }) => {
   const [showAddPlayer, setShowAddPlayer] = useState(false);
   const [manageHiddenMode, setManageHiddenMode] = useState(false);
+  const [confirmCancelSession, setConfirmCancelSession] = useState<LiveMatchSession | null>(null);
   const [newPlayerName, setNewPlayerName] = useState('');
   const [newPlayerAvatar, setNewPlayerAvatar] = useState(DEFAULT_BIRD_AVATAR_ID);
 
@@ -128,17 +144,26 @@ export const HomePanel: React.FC<HomePanelProps> = ({
             const recorderName =
               profiles[session.activeRecorderProfileId]?.displayName ?? 'Registrador';
             const isParticipant = session.participantIds.includes(currentProfileId);
+            const canCancel =
+              isAdmin ||
+              isParticipant ||
+              session.hostProfileId === currentProfileId ||
+              session.activeRecorderProfileId === currentProfileId;
             return (
-              <button
+              <div
                 key={session.matchId}
-                type="button"
-                onClick={() => onJoinLiveMatch(session.matchId)}
-                className="w-full p-3.5 rounded-2xl bg-[var(--ws-primary-soft)] border border-[var(--ws-primary)] flex items-center justify-between gap-3 text-left"
+                className="w-full p-3.5 rounded-2xl bg-[var(--ws-primary-soft)] border border-[var(--ws-primary)] flex items-center justify-between gap-2.5"
               >
-                <div className="min-w-0">
+                <button
+                  type="button"
+                  onClick={() => onJoinLiveMatch(session.matchId)}
+                  className="min-w-0 flex-1 text-left"
+                >
                   <div className="text-xs font-black text-[var(--ws-primary)] flex items-center gap-1.5">
-                    <Radio className="w-4 h-4 animate-pulse" />
-                    {isParticipant ? 'Tienes una partida en directo' : 'Partida del grupo en directo'}
+                    <Radio className="w-4 h-4 animate-pulse shrink-0" />
+                    <span className="truncate">
+                      {isParticipant ? 'Tienes una partida en directo' : 'Partida del grupo en directo'}
+                    </span>
                   </div>
                   <div className="text-xs text-[var(--ws-text)] font-bold truncate mt-0.5">
                     {session.participantIds
@@ -148,11 +173,28 @@ export const HomePanel: React.FC<HomePanelProps> = ({
                   <div className="text-[10px] text-[var(--ws-text-muted)]">
                     Registrando: {recorderName}
                   </div>
+                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {canCancel && (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmCancelSession(session)}
+                      aria-label="Borrar partida en curso"
+                      title="Borrar partida en curso"
+                      className="p-2 rounded-xl bg-[var(--ws-danger)]/15 text-[var(--ws-danger)] border border-[var(--ws-danger)]/40 hover:bg-[var(--ws-danger)]/25 transition"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onJoinLiveMatch(session.matchId)}
+                    className="px-3 py-1.5 rounded-xl ws-btn-primary text-xs font-extrabold"
+                  >
+                    Abrir
+                  </button>
                 </div>
-                <span className="px-3 py-1.5 rounded-xl ws-btn-primary text-xs font-extrabold shrink-0">
-                  Abrir
-                </span>
-              </button>
+              </div>
             );
           })}
         </div>
@@ -310,6 +352,58 @@ export const HomePanel: React.FC<HomePanelProps> = ({
             Gestionar en Ajustes
           </span>
         </button>
+      )}
+
+      {/* Modal confirmación borrar partida en curso */}
+      {confirmCancelSession && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+          onClick={() => setConfirmCancelSession(null)}
+        >
+          <div
+            className="w-full max-w-sm ws-card p-5 space-y-3.5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-[var(--ws-danger)]/15 text-[var(--ws-danger)] flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h3 className="text-base font-black leading-tight">
+                  ¿Eliminar partida en curso?
+                </h3>
+                <p className="text-xs text-[var(--ws-text-muted)] mt-1 leading-relaxed">
+                  Se cancelará la partida en directo con{' '}
+                  <strong>
+                    {confirmCancelSession.participantIds
+                      .map((pid) => profiles[pid]?.displayName ?? pid)
+                      .join(', ')}
+                  </strong>{' '}
+                  para todos los participantes y se descartarán los puntos sin guardar.
+                </p>
+              </div>
+            </div>
+            <div className="flex gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setConfirmCancelSession(null)}
+                className="flex-1 py-2.5 rounded-xl ws-btn-secondary text-xs font-extrabold"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onCancelLiveMatch(confirmCancelSession.matchId);
+                  setConfirmCancelSession(null);
+                }}
+                className="flex-1 py-2.5 rounded-xl bg-[var(--ws-danger)] text-white text-xs font-extrabold"
+              >
+                Sí, eliminar
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Modal añadir jugador manual (unclaimed) */}

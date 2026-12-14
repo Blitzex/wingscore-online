@@ -222,6 +222,8 @@ export const App: React.FC = () => {
                 profilesToPush.push(current.profiles[mut.entityId]);
               } else if (mut.kind === 'upsert_match' && current.matches[mut.entityId]) {
                 matchesToPush.push(current.matches[mut.entityId]);
+              } else if (mut.kind === 'live_match' && current.liveMatches[mut.entityId]) {
+                void handle.publishLiveMatch(current.liveMatches[mut.entityId]);
               } else if (mut.kind === 'update_group_config') {
                 void handle.publishGroupConfig(current.groupConfig);
               }
@@ -512,14 +514,23 @@ export const App: React.FC = () => {
     return filtered;
   }, [state.profiles, state.groupConfig.globalModeEnabled, state.localAccount, state.friendProfileIds]);
 
+  // Active (non-deleted) matches map — keeps tombstones in state.matches so relays/seed never resurrect deleted matches
+  const activeMatchesMap = useMemo(() => {
+    const out: Record<string, MatchRecord> = {};
+    for (const [id, m] of Object.entries(state.matches)) {
+      if (!m.deleted) out[id] = m;
+    }
+    return out;
+  }, [state.matches]);
+
   const visibleMatchesList = useMemo(() => {
-    const all = Object.values(state.matches);
+    const all = Object.values(activeMatchesMap);
     if (state.groupConfig.globalModeEnabled || !state.localAccount) {
       return all;
     }
     const allowed = new Set([state.localAccount.profileId, ...state.friendProfileIds]);
     return all.filter((m) => m.participants.some((p) => allowed.has(p.playerId)));
-  }, [state.matches, state.groupConfig.globalModeEnabled, state.localAccount, state.friendProfileIds]);
+  }, [activeMatchesMap, state.groupConfig.globalModeEnabled, state.localAccount, state.friendProfileIds]);
 
   // Handlers
   const handleCompleteSignup = ({
@@ -714,6 +725,85 @@ export const App: React.FC = () => {
     setEditingSavedMatchId(null);
     setActiveLiveMatchId(matchId);
   };
+
+  const handleCancelLiveMatch = useCallback(
+    (matchId: string) => {
+      const existing = stateRef.current.liveMatches[matchId];
+      if (!existing) return;
+      const now = Date.now();
+      const cancelled: LiveMatchSession = {
+        ...existing,
+        status: 'cancelled',
+        revision: existing.revision + 1,
+        updatedAt: now,
+      };
+      setState((prev) => ({
+        ...prev,
+        liveMatches: { ...prev.liveMatches, [matchId]: cancelled },
+      }));
+      void (async () => {
+        const ok = await syncHandleRef.current?.publishLiveMatch(cancelled);
+        if (!ok) {
+          setState((prev) => ({
+            ...prev,
+            pendingSyncQueue: [
+              ...prev.pendingSyncQueue,
+              {
+                id: generateStableId('mut'),
+                kind: 'live_match',
+                entityId: matchId,
+                createdAt: now,
+              },
+            ],
+          }));
+        }
+      })();
+      if (activeLiveMatchId === matchId) {
+        setActiveLiveMatchId(null);
+        setEditingSavedMatchId(null);
+      }
+      showToast('Partida en curso eliminada.');
+    },
+    [activeLiveMatchId, showToast]
+  );
+
+  const handleDeleteSavedMatch = useCallback(
+    (matchId: string) => {
+      const existing = stateRef.current.matches[matchId];
+      if (!existing || existing.deleted) return;
+      const now = Date.now();
+      const tombstone: MatchRecord = {
+        ...existing,
+        deleted: true,
+        deletedAt: now,
+        revision: existing.revision + 1,
+        updatedAt: now,
+      };
+      setState((prev) => {
+        const nextLive = { ...prev.liveMatches };
+        if (nextLive[matchId] && nextLive[matchId].status === 'active') {
+          nextLive[matchId] = {
+            ...nextLive[matchId],
+            status: 'cancelled',
+            revision: nextLive[matchId].revision + 1,
+            updatedAt: now,
+          };
+        }
+        return {
+          ...prev,
+          matches: { ...prev.matches, [matchId]: tombstone },
+          liveMatches: nextLive,
+        };
+      });
+      publishOrQueueMatch(tombstone);
+      if (activeLiveMatchId === matchId) {
+        setActiveLiveMatchId(null);
+        setEditingSavedMatchId(null);
+      }
+      showToast('Partida eliminada del historial y sincronizada con el grupo.');
+    },
+    [activeLiveMatchId, publishOrQueueMatch, showToast]
+  );
 
   const handleEditSavedMatch = (match: MatchRecord) => {
     if (!state.localAccount) return;
@@ -928,7 +1018,7 @@ export const App: React.FC = () => {
   };
 
   const handleExportJsonBackup = () => {
-    const json = serializeJsonBackup(Object.values(state.profiles), Object.values(state.matches));
+    const json = serializeJsonBackup(Object.values(state.profiles), Object.values(activeMatchesMap));
     const dateStamp = new Date().toISOString().slice(0, 10);
     triggerJsonDownload(`wingscore-online-backup-${dateStamp}.json`, json);
     showToast('Copia de seguridad .json exportada.');
@@ -981,7 +1071,7 @@ export const App: React.FC = () => {
       <>
         <AuthAndClaimPanel
           profiles={state.profiles}
-          matches={state.matches}
+          matches={activeMatchesMap}
           connectionMessage={connMsg}
           onRefreshGroup={(code) => {
             const alreadySame = stateRef.current.groupConfig.inviteCode === code;
@@ -1073,11 +1163,13 @@ export const App: React.FC = () => {
               session={activeLiveSession}
               profiles={state.profiles}
               currentProfileId={state.localAccount.profileId}
+              isAdmin={state.localAccount.isAdmin}
               isOnline={connState === 'connected'}
               isEditingSavedMatch={Boolean(editingSavedMatchId)}
               onUpdateDrafts={handleUpdateLiveDrafts}
               onTransferRecorder={handleTransferRecorder}
               onFinishAndSave={handleFinishAndSaveMatch}
+              onCancelLiveMatch={() => handleCancelLiveMatch(activeLiveSession.matchId)}
               onExit={() => {
                 setActiveLiveMatchId(null);
                 setEditingSavedMatchId(null);
@@ -1086,9 +1178,10 @@ export const App: React.FC = () => {
           ) : activeTab === 'home' ? (
             <HomePanel
               profiles={visibleProfiles}
-              matches={state.matches}
+              matches={activeMatchesMap}
               liveMatches={state.liveMatches}
               currentProfileId={state.localAccount.profileId}
+              isAdmin={state.localAccount.isAdmin}
               selectedPlayerIds={selectedPlayerIds}
               hiddenProfileIds={state.settings.hiddenProfileIds}
               onToggleSelectPlayer={handleToggleSelectPlayer}
@@ -1099,6 +1192,7 @@ export const App: React.FC = () => {
                 setEditingSavedMatchId(null);
                 setActiveLiveMatchId(id);
               }}
+              onCancelLiveMatch={handleCancelLiveMatch}
               onCreateUnclaimedPlayer={handleCreateManualPlayer}
               onOpenImport={() => setShowImportModal(true)}
             />
@@ -1109,6 +1203,7 @@ export const App: React.FC = () => {
               currentProfileId={state.localAccount.profileId}
               isAdmin={state.localAccount.isAdmin}
               onEditMatch={handleEditSavedMatch}
+              onDeleteMatch={handleDeleteSavedMatch}
             />
           ) : activeTab === 'stats' ? (
             <StatsAndRankingsPanel
@@ -1204,7 +1299,7 @@ export const App: React.FC = () => {
           <ImportBackupModal
             open={showImportModal}
             existingProfiles={state.profiles}
-            existingMatches={state.matches}
+            existingMatches={activeMatchesMap}
             hostProfileId={state.localAccount.profileId}
             onShowImportTutorial={() => openTutorialManually('import')}
             onCommitImport={handleCommitImport}
@@ -1217,7 +1312,7 @@ export const App: React.FC = () => {
             open={showAdminModal}
             groupConfig={state.groupConfig}
             profiles={state.profiles}
-            matches={state.matches}
+            matches={activeMatchesMap}
             onUpdateGroupConfig={(nextCfg) => {
               setState((prev) => ({ ...prev, groupConfig: nextCfg }));
               void syncHandleRef.current?.publishGroupConfig(nextCfg);

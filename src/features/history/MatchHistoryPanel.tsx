@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Calendar, Clock, Edit3, History, Search, Trophy } from 'lucide-react';
+import { AlertTriangle, Calendar, Clock, Edit3, History, Search, Trash2, Trophy } from 'lucide-react';
 import { BirdAvatar } from '../../components/BirdAvatar';
 import { ES_STRINGS } from '../../i18n/es';
 import {
@@ -15,6 +15,7 @@ interface MatchHistoryPanelProps {
   currentProfileId: string;
   isAdmin: boolean;
   onEditMatch: (match: MatchRecord) => void;
+  onDeleteMatch: (matchId: string) => void;
 }
 
 export const MatchHistoryPanel: React.FC<MatchHistoryPanelProps> = ({
@@ -23,9 +24,11 @@ export const MatchHistoryPanel: React.FC<MatchHistoryPanelProps> = ({
   currentProfileId,
   isAdmin,
   onEditMatch,
+  onDeleteMatch,
 }) => {
   const [search, setSearch] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [confirmDeleteMatch, setConfirmDeleteMatch] = useState<MatchRecord | null>(null);
 
   const sortedMatches = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -81,6 +84,8 @@ export const MatchHistoryPanel: React.FC<MatchHistoryPanelProps> = ({
           const combo = formatExpansionCombinationLabel(getExpansionCombinationKey(match.expansions));
           const missingCount = Math.max(0, match.numberOfPlayers - match.participants.length);
           const canHostEdit = match.hostProfileId === currentProfileId || isAdmin;
+          const canDelete =
+            canHostEdit || match.participants.some((p) => p.playerId === currentProfileId);
           const visibleCats = SCORE_CATEGORIES.filter((c) => c.isVisible(match.expansions));
 
           return (
@@ -197,15 +202,29 @@ export const MatchHistoryPanel: React.FC<MatchHistoryPanelProps> = ({
                     </table>
                   </div>
 
-                  {canHostEdit && (
-                    <button
-                      type="button"
-                      onClick={() => onEditMatch(match)}
-                      className="w-full py-2 rounded-xl ws-btn-secondary text-xs font-extrabold inline-flex items-center justify-center gap-1.5"
-                    >
-                      <Edit3 className="w-3.5 h-3.5 text-[var(--ws-primary)]" />
-                      Corregir puntuaciones (se propaga al grupo)
-                    </button>
+                  {(canHostEdit || canDelete) && (
+                    <div className="flex gap-2">
+                      {canHostEdit && (
+                        <button
+                          type="button"
+                          onClick={() => onEditMatch(match)}
+                          className="flex-1 py-2 px-3 rounded-xl ws-btn-secondary text-xs font-extrabold inline-flex items-center justify-center gap-1.5"
+                        >
+                          <Edit3 className="w-3.5 h-3.5 text-[var(--ws-primary)]" />
+                          Corregir
+                        </button>
+                      )}
+                      {canDelete && (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteMatch(match)}
+                          className="py-2 px-3 rounded-xl bg-[var(--ws-danger)]/15 text-[var(--ws-danger)] border border-[var(--ws-danger)]/40 text-xs font-extrabold inline-flex items-center justify-center gap-1.5"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Borrar partida
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
               )}
@@ -213,6 +232,74 @@ export const MatchHistoryPanel: React.FC<MatchHistoryPanelProps> = ({
           );
         })}
       </div>
+
+      {/* Modal de confirmación de seguridad para borrar partida guardada */}
+      {confirmDeleteMatch && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+          onClick={() => setConfirmDeleteMatch(null)}
+        >
+          <div
+            className="w-full max-w-sm ws-card p-5 space-y-3.5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-[var(--ws-danger)]/15 text-[var(--ws-danger)] flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h3 className="text-base font-black leading-tight">
+                  ¿Eliminar esta partida guardada?
+                </h3>
+                <p className="text-xs text-[var(--ws-text-muted)] mt-1 leading-relaxed">
+                  Esta acción eliminará la partida del historial para todo el grupo y recalculará automáticamente las clasificaciones y estadísticas. <strong>No se puede deshacer.</strong>
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3 rounded-xl bg-[var(--ws-bg)] border border-[var(--ws-border)] space-y-1 text-xs">
+              <div className="font-bold text-[var(--ws-text-muted)] text-[11px]">
+                {confirmDeleteMatch.startedAt.slice(0, 16).replace('T', ' · ')} ·{' '}
+                {formatExpansionCombinationLabel(
+                  getExpansionCombinationKey(confirmDeleteMatch.expansions)
+                )}
+              </div>
+              <div className="flex flex-wrap gap-1.5 pt-0.5">
+                {confirmDeleteMatch.participants.map((p) => (
+                  <span
+                    key={p.playerId}
+                    className="px-2 py-0.5 rounded-lg bg-[var(--ws-surface-elevated)] font-bold text-[11px]"
+                  >
+                    {profiles[p.playerId]?.displayName ?? p.playerId}:{' '}
+                    <span className="font-mono text-[var(--ws-primary)]">{p.total}</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteMatch(null)}
+                className="flex-1 py-2.5 rounded-xl ws-btn-secondary text-xs font-extrabold"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onDeleteMatch(confirmDeleteMatch.id);
+                  setConfirmDeleteMatch(null);
+                  setExpandedId(null);
+                }}
+                className="flex-1 py-2.5 rounded-xl bg-[var(--ws-danger)] text-white text-xs font-extrabold"
+              >
+                Sí, eliminar partida
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

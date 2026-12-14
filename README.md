@@ -4,6 +4,10 @@ Aplicación móvil Android (Capacitor + React + TypeScript + Java) y PWA instala
 
 ## Novedades
 
+### v1.0.7 (Borrado seguro y sincronizado de partidas en curso y guardadas)
+- **Partidas en curso:** botón de borrado con confirmación desde el aviso en Inicio y desde la hoja de puntuación, cancelando la sesión en directo para todos los participantes.
+- **Partidas guardadas:** opción *Borrar partida* en el Historial con modal de confirmación de seguridad, marca sincronizada (*tombstone*) que evita reapariciones al reconectar y recálculo automático de estadísticas.
+
 ### v1.0.6 (Perfiles ocultos, sincronización reforzada y versión instalable para iPhone)
 - **Perfiles ocultos:** botón «Ocultar» en Inicio, exclusión automática en Clasificaciones (con botón opcional *Ocultos*), sección dedicada *Perfiles ocultos* en Ajustes para mostrar/ocultar cualquier perfil localmente y migración sin pérdidas (`schemaVersion: 2`).
 - **Sincronización de cuentas vinculadas:** re-anuncio automático del perfil propio al conectar con los relays, encolado seguro al completar el registro y bloque *Ya vinculados con cuenta* en la pantalla de alta.
