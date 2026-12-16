@@ -4,9 +4,10 @@ import { Clipboard } from '@capacitor/clipboard';
 import { Share } from '@capacitor/share';
 import type { PersistedAppState } from '../types/wingscoreTypes';
 import { APP_INFO } from '../config/appInfo';
+import { computeOwnProfileCircleIds } from '../engine/profileMergeEngine';
 
 export const STORAGE_KEY = 'wingscore_online_state_v1';
-export const CURRENT_STATE_SCHEMA_VERSION = 3;
+export const CURRENT_STATE_SCHEMA_VERSION = 4;
 
 /**
  * Creates a completely clean initial state with ZERO hardcoded test players, matches, or group codes.
@@ -38,6 +39,7 @@ export function createInitialAppState(): PersistedAppState {
       customBackendUrl: '',
       hiddenProfileIds: [],
       myVisibleProfileIds: null,
+      myOwnedProfileIds: null,
       featureFlags: {
         showDeveloperCredits: APP_INFO.showDeveloperCredits,
         enableFriendsModePreview: false,
@@ -73,33 +75,47 @@ export function migratePersistedState(raw: Partial<PersistedAppState> | null | u
   const rawMatches =
     raw.matches && typeof raw.matches === 'object' ? raw.matches : {};
 
-  // Schema v3 migration: isolate each user's own circle into explicit opt-in myVisibleProfileIds
-  // (yourself + players from matches you hosted/imported or played directly with, minus any already hidden).
-  // Profiles imported by other group members with whom you haven't played stay cleanly in "Otros perfiles del grupo".
+  const rawSchemaVersion = typeof raw.schemaVersion === 'number' ? raw.schemaVersion : 1;
+
+  // Schema v4 migration:
+  // Strictly separate each user's own personal circle (profiles created/imported by them or in matches they hosted)
+  // from profiles imported by other group members (which must never leak into Inicio by default).
+  // Also keeps the user's personally hidden profiles in their own dedicated list instead of mixing them with others'.
+  let myOwnedProfileIds: string[] | null = null;
   let myVisibleProfileIds: string[] | null = null;
-  if (Array.isArray(raw.settings?.myVisibleProfileIds)) {
-    const cleaned = raw.settings.myVisibleProfileIds.filter(
-      (id): id is string => typeof id === 'string' && id.trim().length > 0
-    );
-    if (localProfileId && !cleaned.includes(localProfileId)) {
-      cleaned.unshift(localProfileId);
+
+  if (localProfileId) {
+    const computedOwnCircle = computeOwnProfileCircleIds(localProfileId, rawProfiles, rawMatches);
+    const computedOwnSet = new Set(computedOwnCircle);
+
+    if (rawSchemaVersion >= 4 && Array.isArray(raw.settings?.myOwnedProfileIds)) {
+      const cleanedOwned = raw.settings.myOwnedProfileIds.filter(
+        (id): id is string => typeof id === 'string' && id.trim().length > 0
+      );
+      myOwnedProfileIds = Array.from(new Set([localProfileId, ...cleanedOwned, ...computedOwnCircle]));
+    } else {
+      myOwnedProfileIds = computedOwnCircle;
     }
-    myVisibleProfileIds = Array.from(new Set(cleaned));
-  } else if (localProfileId) {
-    const ownCircleIds = new Set<string>([localProfileId]);
-    for (const m of Object.values(rawMatches)) {
-      if (!m || m.deleted) continue;
-      const involvesSelf =
-        m.hostProfileId === localProfileId ||
-        m.participants.some((part) => part.playerId === localProfileId);
-      if (!involvesSelf) continue;
-      for (const part of m.participants) {
-        if (!hiddenSet.has(part.playerId) && !rawProfiles[part.playerId]?.deleted) {
-          ownCircleIds.add(part.playerId);
-        }
+
+    if (rawSchemaVersion >= 4 && Array.isArray(raw.settings?.myVisibleProfileIds)) {
+      const cleanedVisible = raw.settings.myVisibleProfileIds.filter(
+        (id): id is string => typeof id === 'string' && id.trim().length > 0
+      );
+      myVisibleProfileIds = Array.from(new Set([localProfileId, ...cleanedVisible]));
+    } else {
+      // Upgrading from <= v3: derive default visible profiles strictly from the user's own circle
+      // minus any profiles they personally hid (removes any third-party profiles that v3 leaked via other users' imports).
+      myVisibleProfileIds = Array.from(
+        new Set([
+          localProfileId,
+          ...computedOwnCircle.filter((id) => !hiddenSet.has(id) && !rawProfiles[id]?.deleted),
+        ])
+      );
+      // If user had zero own matches yet (e.g. fresh account that hadn't imported), keep only themselves
+      if (computedOwnSet.size <= 1) {
+        myVisibleProfileIds = [localProfileId];
       }
     }
-    myVisibleProfileIds = Array.from(ownCircleIds);
   }
 
   return {
@@ -126,6 +142,7 @@ export function migratePersistedState(raw: Partial<PersistedAppState> | null | u
       themeMode: raw.settings?.themeMode === 'light' ? 'light' : 'dark',
       hiddenProfileIds,
       myVisibleProfileIds,
+      myOwnedProfileIds,
       featureFlags: {
         ...base.settings.featureFlags,
         ...(raw.settings?.featureFlags ?? {}),

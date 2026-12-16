@@ -45,6 +45,8 @@ export interface PlayerProfile {
   preClaimAvatarId?: string;
   /** List of merged legacy profile IDs for audit & admin recovery. */
   mergedFromIds?: string[];
+  /** Profile ID of the user who originally created or imported this profile. */
+  createdByProfileId?: string;
   createdAt: number;
   updatedAt: number;
   /** Synced deletion tombstone so relays and remote seed never resurrect a deleted profile. */
@@ -122,6 +124,8 @@ export interface MatchRecord {
   source: 'live' | 'wingscore_db' | 'wingscore_json';
   /** Revision counter for propagating host edits cleanly across linked participants. */
   revision: number;
+  /** Profile ID of the user who originally created or imported this profile. */
+  createdByProfileId?: string;
   createdAt: number;
   updatedAt: number;
   /** Synced deletion tombstone so relays and remote seed never resurrect a deleted match. */
@@ -198,9 +202,14 @@ export interface AppSettings {
   /**
    * Local per-user opt-in list of profiles visible in Inicio & default Rankings.
    * null = uninitialized (migrated cleanly on upgrade); string[] = explicit visible list.
-   * Any other active group profile stays cleanly in "Otros perfiles del grupo".
    */
   myVisibleProfileIds: string[] | null;
+  /**
+   * Local per-user list of profiles belonging to this user's own circle
+   * (profiles created manually, imported/mapped by this user, or from their own imports).
+   * Used to keep the user's personally hidden profiles strictly separate from other users' profiles.
+   */
+  myOwnedProfileIds: string[] | null;
   featureFlags: {
     showDeveloperCredits: boolean;
     enableFriendsModePreview: boolean;

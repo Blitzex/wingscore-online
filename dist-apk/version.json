@@ -1,12 +1,12 @@
 {
-  "versionName": "1.0.9",
-  "versionCode": 10,
-  "apkUrl": "https://github.com/Blitzex/wingscore-online/releases/download/v1.0.9/WingScore-Online.apk",
-  "releaseNotes": "Separación automática de perfiles por usuario (Inicio solo muestra tus perfiles y el resto del grupo queda en Ajustes), borrado irreversible de usuarios sin perder resultados del resto, opción omitir jugador al importar y detección exacta de duplicados por puntuación aunque difiera la hora.",
+  "versionName": "1.0.10",
+  "versionCode": 11,
+  "apkUrl": "https://github.com/Blitzex/wingscore-online/releases/download/v1.0.10/WingScore-Online.apk",
+  "releaseNotes": "Separación estricta de perfiles propios vs desplegables por cada usuario del grupo, protección total de cuentas personales vinculadas y borrado de cuenta propia con doble confirmación en Zona peligrosa.",
   "highlights": [
-    "Perfiles separados por usuario: Inicio muestra solo tus perfiles; los del resto del grupo quedan aparte en Ajustes → Otros perfiles del grupo",
-    "Borrado seguro de usuarios: elimina perfiles sin cuenta o tu propia cuenta con aviso irreversible conservando intactos los resultados del resto",
-    "Importación y duplicados: tu cuenta fijada arriba al mapear, opción Omitir jugador y detección exacta de duplicados por puntos aunque difiera la hora/duración"
+    "Inicio 100 % limpio (migración v4): corrige el filtrado para mostrar solo tus propios perfiles sin mezclar jugadores de backups ajenos",
+    "Ajustes en desplegables separados por usuario: «Mis perfiles ocultos» aparte de los desplegables «Perfiles de ...» de cada miembro del grupo",
+    "Protección estricta de cuentas: nadie puede borrar la cuenta personal de otra persona; eliminar tu propia cuenta requiere Zona peligrosa + 2 pasos + escribir ELIMINAR"
   ],
-  "publishedAt": "2026-12-17T00:40:00Z"
+  "publishedAt": "2026-12-17T00:55:00Z"
 }

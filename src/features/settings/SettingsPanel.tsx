@@ -4,11 +4,14 @@ import {
   BatteryCharging,
   Bell,
   BookOpen,
+  ChevronDown,
+  ChevronRight,
   Copy,
   Download,
   Eye,
   EyeOff,
   KeyRound,
+  Lock,
   Moon,
   RefreshCw,
   Share,
@@ -35,6 +38,7 @@ import { APP_INFO } from '../../config/appInfo';
 import { ES_STRINGS } from '../../i18n/es';
 import { SECTION_TUTORIALS, type TutorialSectionId } from '../tutorials/tutorialCatalog';
 import { copyTextToClipboard } from '../../services/storageService';
+import { inferProfileOwnerId } from '../../engine/profileMergeEngine';
 import type {
   AppSettings,
   GroupConfig,
@@ -51,13 +55,13 @@ interface SettingsPanelProps {
   profiles: Record<string, PlayerProfile>;
   matches: Record<string, MatchRecord>;
   myVisibleProfileIds: string[];
+  myOwnedProfileIds: string[];
   pendingSyncCount: number;
   connectionMessage: string;
   onUpdateAccountIdentity: (displayName: string, avatarId: string) => void;
   onUpdateTheme: (mode: ThemeMode) => void;
   onHideProfile: (profileId: string) => void;
   onShowProfile: (profileId: string) => void;
-  onShowAllGroupProfiles: () => void;
   onDeleteProfile: (profileId: string) => void;
   onOpenImport: () => void;
   onExportJsonBackup: () => void;
@@ -67,6 +71,15 @@ interface SettingsPanelProps {
   onToast: (msg: string) => void;
 }
 
+interface OwnerProfileGroup {
+  groupKey: string;
+  ownerProfile: PlayerProfile | null;
+  title: string;
+  profiles: PlayerProfile[];
+  hiddenCount: number;
+  visibleCount: number;
+}
+
 export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   account,
   groupConfig,
@@ -74,13 +87,13 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   profiles,
   matches,
   myVisibleProfileIds,
+  myOwnedProfileIds,
   pendingSyncCount,
   connectionMessage,
   onUpdateAccountIdentity,
   onUpdateTheme,
   onHideProfile,
   onShowProfile,
-  onShowAllGroupProfiles,
   onDeleteProfile,
   onOpenImport,
   onExportJsonBackup,
@@ -93,10 +106,22 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const [nameDraft, setNameDraft] = useState(account.displayName);
   const [avatarDraft, setAvatarDraft] = useState(account.avatarId);
   const [showRecovery, setShowRecovery] = useState(false);
-  const [showVisiblePicker, setShowVisiblePicker] = useState(false);
-  const [otherSearch, setOtherSearch] = useState('');
+
+  // Collapsible dropdown states (all collapsed by default to keep Settings clean)
+  const [openMyHidden, setOpenMyHidden] = useState(false);
+  const [openMyVisible, setOpenMyVisible] = useState(false);
+  const [openOwnerGroups, setOpenOwnerGroups] = useState<Record<string, boolean>>({});
+  const [ownerSearch, setOwnerSearch] = useState<Record<string, string>>({});
   const [visibleSearch, setVisibleSearch] = useState('');
+  const [openUnclaimedDanger, setOpenUnclaimedDanger] = useState(false);
+  const [openSelfAccountDanger, setOpenSelfAccountDanger] = useState(false);
+
+  // Multi-step safety modal state
   const [confirmDeleteProfile, setConfirmDeleteProfile] = useState<PlayerProfile | null>(null);
+  const [deleteStep, setDeleteStep] = useState<1 | 2>(1);
+  const [deleteAckChecked, setDeleteAckChecked] = useState(false);
+  const [deleteTypedConfirm, setDeleteTypedConfirm] = useState('');
+
   const [bgStatus, setBgStatus] = useState<BackgroundUpdaterStatus | null>(null);
 
   const visibleSet = useMemo(() => {
@@ -104,6 +129,12 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     s.add(account.profileId);
     return s;
   }, [myVisibleProfileIds, account.profileId]);
+
+  const ownedSet = useMemo(() => {
+    const s = new Set(myOwnedProfileIds);
+    s.add(account.profileId);
+    return s;
+  }, [myOwnedProfileIds, account.profileId]);
 
   const matchCountsByProfile = useMemo(() => {
     const counts = new Map<string, number>();
@@ -116,25 +147,20 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     return counts;
   }, [matches]);
 
-  const otherGroupProfiles = useMemo(() => {
-    const q = otherSearch.trim().toLowerCase();
+  // 1. My own personally hidden profiles (belong to my circle, currently hidden from Inicio)
+  const myHiddenOwnProfiles = useMemo(() => {
     return Object.values(profiles)
-      .filter((p) => !p.deleted && p.id !== account.profileId && !visibleSet.has(p.id))
-      .filter((p) => (!q ? true : p.displayName.toLowerCase().includes(q)))
-      .sort((a, b) => {
-        if (a.status !== b.status) return a.status === 'claimed' ? -1 : 1;
-        return a.displayName.localeCompare(b.displayName, 'es');
-      });
-  }, [profiles, account.profileId, visibleSet, otherSearch]);
+      .filter(
+        (p) =>
+          !p.deleted &&
+          p.id !== account.profileId &&
+          ownedSet.has(p.id) &&
+          !visibleSet.has(p.id)
+      )
+      .sort((a, b) => a.displayName.localeCompare(b.displayName, 'es'));
+  }, [profiles, account.profileId, ownedSet, visibleSet]);
 
-  const totalOtherGroupCount = useMemo(
-    () =>
-      Object.values(profiles).filter(
-        (p) => !p.deleted && p.id !== account.profileId && !visibleSet.has(p.id)
-      ).length,
-    [profiles, account.profileId, visibleSet]
-  );
-
+  // 2. Currently visible profiles in Inicio (excluding self)
   const myVisibleOtherProfiles = useMemo(() => {
     const q = visibleSearch.trim().toLowerCase();
     return Object.values(profiles)
@@ -142,6 +168,92 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       .filter((p) => (!q ? true : p.displayName.toLowerCase().includes(q)))
       .sort((a, b) => a.displayName.localeCompare(b.displayName, 'es'));
   }, [profiles, account.profileId, visibleSet, visibleSearch]);
+
+  // 3. Other users' profiles, cleanly grouped in separate collapsible dropdowns by who imported/created them
+  const otherOwnerGroups = useMemo<OwnerProfileGroup[]>(() => {
+    const buckets = new Map<string, PlayerProfile[]>();
+    const claimedAccountsBucket: PlayerProfile[] = [];
+    const unassignedBucket: PlayerProfile[] = [];
+
+    for (const p of Object.values(profiles)) {
+      if (p.deleted || p.id === account.profileId) continue;
+      // Skip profiles that belong to my own personal circle
+      if (ownedSet.has(p.id)) continue;
+
+      const ownerId = inferProfileOwnerId(p, matches);
+      if (ownerId && ownerId !== account.profileId && ownerId !== p.id && profiles[ownerId] && !profiles[ownerId].deleted) {
+        const list = buckets.get(ownerId) ?? [];
+        list.push(p);
+        buckets.set(ownerId, list);
+      } else if (p.status === 'claimed') {
+        claimedAccountsBucket.push(p);
+      } else {
+        unassignedBucket.push(p);
+      }
+    }
+
+    const groups: OwnerProfileGroup[] = [];
+    for (const [ownerId, list] of buckets.entries()) {
+      const ownerProfile = profiles[ownerId] ?? null;
+      const sorted = [...list].sort((a, b) => a.displayName.localeCompare(b.displayName, 'es'));
+      const visibleCount = sorted.filter((p) => visibleSet.has(p.id)).length;
+      groups.push({
+        groupKey: `owner:${ownerId}`,
+        ownerProfile,
+        title: ownerProfile ? `Perfiles de ${ownerProfile.displayName}` : 'Perfiles de otro usuario',
+        profiles: sorted,
+        visibleCount,
+        hiddenCount: sorted.length - visibleCount,
+      });
+    }
+
+    groups.sort((a, b) => a.title.localeCompare(b.title, 'es'));
+
+    if (claimedAccountsBucket.length > 0) {
+      const sorted = [...claimedAccountsBucket].sort((a, b) =>
+        a.displayName.localeCompare(b.displayName, 'es')
+      );
+      const visibleCount = sorted.filter((p) => visibleSet.has(p.id)).length;
+      groups.push({
+        groupKey: 'group:claimed',
+        ownerProfile: null,
+        title: 'Cuentas registradas del grupo',
+        profiles: sorted,
+        visibleCount,
+        hiddenCount: sorted.length - visibleCount,
+      });
+    }
+
+    if (unassignedBucket.length > 0) {
+      const sorted = [...unassignedBucket].sort((a, b) =>
+        a.displayName.localeCompare(b.displayName, 'es')
+      );
+      const visibleCount = sorted.filter((p) => visibleSet.has(p.id)).length;
+      groups.push({
+        groupKey: 'group:unassigned',
+        ownerProfile: null,
+        title: 'Otros perfiles sin asignar',
+        profiles: sorted,
+        visibleCount,
+        hiddenCount: sorted.length - visibleCount,
+      });
+    }
+
+    return groups;
+  }, [profiles, matches, account.profileId, ownedSet, visibleSet]);
+
+  // 4. Deletable unclaimed profiles (NEVER includes any claimed personal account)
+  const deletableUnclaimedProfiles = useMemo(() => {
+    return Object.values(profiles)
+      .filter(
+        (p) =>
+          !p.deleted &&
+          p.status === 'unclaimed' &&
+          p.id !== account.profileId &&
+          (ownedSet.has(p.id) || account.isAdmin)
+      )
+      .sort((a, b) => a.displayName.localeCompare(b.displayName, 'es'));
+  }, [profiles, account.profileId, account.isAdmin, ownedSet]);
 
   const ownProfile = profiles[account.profileId];
 
@@ -155,6 +267,20 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     };
   }, []);
 
+  const openDeleteModal = (target: PlayerProfile) => {
+    setConfirmDeleteProfile(target);
+    setDeleteStep(1);
+    setDeleteAckChecked(false);
+    setDeleteTypedConfirm('');
+  };
+
+  const closeDeleteModal = () => {
+    setConfirmDeleteProfile(null);
+    setDeleteStep(1);
+    setDeleteAckChecked(false);
+    setDeleteTypedConfirm('');
+  };
+
   const handleSaveProfile = () => {
     const clean = nameDraft.trim();
     if (clean.length < 2) {
@@ -165,6 +291,10 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     setEditingProfile(false);
     onToast('Perfil actualizado y sincronizado con el grupo.');
   };
+
+  const isDeletingSelf =
+    confirmDeleteProfile !== null && confirmDeleteProfile.id === account.profileId;
+  const selfConfirmWordValid = deleteTypedConfirm.trim().toUpperCase() === 'ELIMINAR';
 
   return (
     <div className="space-y-3 pb-safe">
@@ -235,16 +365,6 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             >
               Guardar cambios de perfil
             </button>
-            {ownProfile && (
-              <button
-                type="button"
-                onClick={() => setConfirmDeleteProfile(ownProfile)}
-                className="w-full py-2 rounded-xl bg-[var(--ws-danger)]/15 text-[var(--ws-danger)] border border-[var(--ws-danger)]/40 text-xs font-extrabold inline-flex items-center justify-center gap-1.5"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                Eliminar mi usuario y cuenta
-              </button>
-            )}
           </div>
         )}
       </section>
@@ -282,160 +402,139 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         </div>
       </section>
 
-      {/* Otros perfiles del grupo y gestión de perfiles */}
+      {/* Perfiles personales y perfiles de otras personas del grupo (desplegables separados por usuario) */}
       <section className="ws-card p-4 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="text-xs font-black uppercase tracking-wider text-[var(--ws-primary)] flex items-center gap-1.5">
-            <Users className="w-3.5 h-3.5" />
-            Otros perfiles del grupo ({totalOtherGroupCount})
-          </div>
-          {totalOtherGroupCount > 1 && (
-            <button
-              type="button"
-              onClick={onShowAllGroupProfiles}
-              className="text-[11px] font-extrabold text-[var(--ws-primary)] hover:underline"
-            >
-              Mostrar todos
-            </button>
-          )}
+        <div className="text-xs font-black uppercase tracking-wider text-[var(--ws-primary)] flex items-center gap-1.5">
+          <Users className="w-3.5 h-3.5" />
+          Perfiles y visibilidad
         </div>
         <p className="text-[11px] text-[var(--ws-text-muted)] leading-snug">
-          Los perfiles añadidos por otras personas del grupo (o los que ocultes) quedan aparte aquí para no llenar tu Inicio. Puedes mostrar los que quieras en tu lista o eliminar perfiles sin cuenta conservando intactas las partidas del resto.
+          Tus perfiles propios están separados de los que han importado otras personas del grupo. Despliega cada apartado para mostrar u ocultar los que quieras en tu Inicio.
         </p>
 
-        {totalOtherGroupCount > 6 && (
-          <input
-            type="text"
-            value={otherSearch}
-            onChange={(e) => setOtherSearch(e.target.value)}
-            placeholder="Buscar en otros perfiles del grupo..."
-            className="w-full px-3 py-1.5 rounded-lg bg-[var(--ws-bg)] border border-[var(--ws-border)] text-xs font-semibold"
-          />
-        )}
-
-        {otherGroupProfiles.length > 0 ? (
-          <div className="space-y-1.5 max-h-60 overflow-y-auto">
-            {otherGroupProfiles.map((p) => {
-              const pMatches = matchCountsByProfile.get(p.id) ?? 0;
-              const canDelete = p.status === 'unclaimed' || account.isAdmin;
-              return (
-                <div
-                  key={p.id}
-                  className="p-2.5 rounded-xl bg-[var(--ws-bg)] border border-[var(--ws-border)] flex items-center justify-between gap-2"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <BirdAvatar avatarId={p.avatarId} alt={p.displayName} size="sm" />
-                    <div className="min-w-0">
-                      <div className="text-xs font-extrabold truncate">{p.displayName}</div>
-                      <div className="text-[10px] text-[var(--ws-text-muted)] inline-flex items-center gap-1">
-                        {p.status === 'claimed' ? (
-                          <>
-                            <UserCheck className="w-3 h-3 text-emerald-500" />
-                            Cuenta vinculada
-                          </>
-                        ) : (
-                          'Sin cuenta'
-                        )}
-                        {pMatches > 0 && ` · ${pMatches} part.`}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => onShowProfile(p.id)}
-                      className="px-2.5 py-1.5 rounded-xl ws-btn-primary text-[11px] font-extrabold inline-flex items-center gap-1"
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                      Mostrar
-                    </button>
-                    {canDelete && (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteProfile(p)}
-                        aria-label={`Eliminar perfil ${p.displayName}`}
-                        title="Eliminar perfil permanentemente"
-                        className="p-1.5 rounded-xl bg-[var(--ws-danger)]/15 text-[var(--ws-danger)] border border-[var(--ws-danger)]/40"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="p-3 rounded-xl bg-[var(--ws-bg)] border border-[var(--ws-border)] text-[11px] text-[var(--ws-text-muted)]">
-            {totalOtherGroupCount === 0
-              ? 'No hay otros perfiles ocultos o pendientes en el grupo.'
-              : 'Ningún perfil coincide con la búsqueda.'}
-          </div>
-        )}
-
-        <div className="space-y-2">
+        {/* Desplegable 1: Mis perfiles ocultos (solo los tuyos) */}
+        <div className="space-y-1.5">
           <button
             type="button"
-            onClick={() => setShowVisiblePicker((v) => !v)}
-            className="w-full py-2 px-3 rounded-xl ws-btn-secondary text-xs font-bold flex items-center justify-between"
+            onClick={() => setOpenMyHidden((v) => !v)}
+            className="w-full py-2.5 px-3 rounded-xl ws-btn-secondary text-xs font-extrabold flex items-center justify-between gap-2"
           >
-            <span className="inline-flex items-center gap-1.5">
-              <EyeOff className="w-3.5 h-3.5 text-[var(--ws-primary)]" />
-              Gestionar mis perfiles visibles (ocultar / eliminar)
+            <span className="inline-flex items-center gap-2 min-w-0">
+              {openMyHidden ? (
+                <ChevronDown className="w-4 h-4 text-[var(--ws-primary)] shrink-0" />
+              ) : (
+                <ChevronRight className="w-4 h-4 text-[var(--ws-primary)] shrink-0" />
+              )}
+              <EyeOff className="w-3.5 h-3.5 text-[var(--ws-primary)] shrink-0" />
+              <span className="truncate">Mis perfiles ocultos ({myHiddenOwnProfiles.length})</span>
             </span>
-            <span className="text-[11px] text-[var(--ws-primary)]">
-              {showVisiblePicker ? 'Cerrar' : `${myVisibleOtherProfiles.length} visibles`}
+            <span className="text-[10px] text-[var(--ws-text-muted)] shrink-0">
+              {openMyHidden ? 'Ocultar lista' : 'Desplegar'}
             </span>
           </button>
 
-          {showVisiblePicker && (
-            <div className="p-3 rounded-xl bg-[var(--ws-bg)] border border-[var(--ws-border)] space-y-2">
+          {openMyHidden && (
+            <div className="p-2.5 rounded-xl bg-[var(--ws-bg)] border border-[var(--ws-border)] space-y-1.5">
+              {myHiddenOwnProfiles.length > 0 ? (
+                myHiddenOwnProfiles.map((p) => {
+                  const pMatches = matchCountsByProfile.get(p.id) ?? 0;
+                  return (
+                    <div
+                      key={p.id}
+                      className="p-2 rounded-lg bg-[var(--ws-surface)] border border-[var(--ws-border)] flex items-center justify-between gap-2"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <BirdAvatar avatarId={p.avatarId} alt={p.displayName} size="xs" />
+                        <div className="min-w-0">
+                          <div className="text-xs font-extrabold truncate">{p.displayName}</div>
+                          <div className="text-[10px] text-[var(--ws-text-muted)] inline-flex items-center gap-1">
+                            {p.status === 'claimed' ? (
+                              <>
+                                <UserCheck className="w-3 h-3 text-emerald-500" />
+                                Cuenta vinculada
+                              </>
+                            ) : (
+                              'Sin cuenta'
+                            )}
+                            {pMatches > 0 && ` · ${pMatches} part.`}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onShowProfile(p.id)}
+                        className="px-2.5 py-1.5 rounded-lg ws-btn-primary text-[11px] font-extrabold inline-flex items-center gap-1 shrink-0"
+                      >
+                        <Eye className="w-3 h-3" />
+                        Mostrar
+                      </button>
+                    </div>
+                  );
+                })
+              ) : (
+                <div className="text-[11px] text-[var(--ws-text-muted)] text-center py-2">
+                  No tienes ninguno de tus perfiles propios oculto.
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Desplegable 2: Mis perfiles visibles actualmente en Inicio */}
+        <div className="space-y-1.5">
+          <button
+            type="button"
+            onClick={() => setOpenMyVisible((v) => !v)}
+            className="w-full py-2.5 px-3 rounded-xl ws-btn-secondary text-xs font-extrabold flex items-center justify-between gap-2"
+          >
+            <span className="inline-flex items-center gap-2 min-w-0">
+              {openMyVisible ? (
+                <ChevronDown className="w-4 h-4 text-[var(--ws-primary)] shrink-0" />
+              ) : (
+                <ChevronRight className="w-4 h-4 text-[var(--ws-primary)] shrink-0" />
+              )}
+              <Eye className="w-3.5 h-3.5 text-[var(--ws-primary)] shrink-0" />
+              <span className="truncate">
+                Mis perfiles visibles en Inicio ({myVisibleOtherProfiles.length})
+              </span>
+            </span>
+            <span className="text-[10px] text-[var(--ws-text-muted)] shrink-0">
+              {openMyVisible ? 'Ocultar lista' : 'Desplegar'}
+            </span>
+          </button>
+
+          {openMyVisible && (
+            <div className="p-2.5 rounded-xl bg-[var(--ws-bg)] border border-[var(--ws-border)] space-y-2">
               {myVisibleOtherProfiles.length > 6 && (
                 <input
                   type="text"
                   value={visibleSearch}
                   onChange={(e) => setVisibleSearch(e.target.value)}
-                  placeholder="Buscar en mis perfiles visibles..."
+                  placeholder="Buscar en tus perfiles visibles..."
                   className="w-full px-3 py-1.5 rounded-lg bg-[var(--ws-surface)] border border-[var(--ws-border)] text-xs font-semibold"
                 />
               )}
               {myVisibleOtherProfiles.length > 0 ? (
-                <div className="space-y-1.5 max-h-48 overflow-y-auto">
-                  {myVisibleOtherProfiles.map((p) => {
-                    const canDelete = p.status === 'unclaimed' || account.isAdmin;
-                    return (
-                      <div
-                        key={p.id}
-                        className="p-2 rounded-lg bg-[var(--ws-surface)] border border-[var(--ws-border)] flex items-center justify-between gap-2"
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <BirdAvatar avatarId={p.avatarId} alt={p.displayName} size="xs" />
-                          <span className="text-xs font-bold truncate">{p.displayName}</span>
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => onHideProfile(p.id)}
-                            className="px-2.5 py-1 rounded-lg ws-btn-secondary text-[10px] font-extrabold inline-flex items-center gap-1"
-                          >
-                            <EyeOff className="w-3 h-3" />
-                            Ocultar
-                          </button>
-                          {canDelete && (
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteProfile(p)}
-                              aria-label={`Eliminar perfil ${p.displayName}`}
-                              title="Eliminar perfil permanentemente"
-                              className="p-1.5 rounded-lg bg-[var(--ws-danger)]/15 text-[var(--ws-danger)] border border-[var(--ws-danger)]/40"
-                            >
-                              <Trash2 className="w-3 h-3" />
-                            </button>
-                          )}
-                        </div>
+                <div className="space-y-1.5 max-h-52 overflow-y-auto">
+                  {myVisibleOtherProfiles.map((p) => (
+                    <div
+                      key={p.id}
+                      className="p-2 rounded-lg bg-[var(--ws-surface)] border border-[var(--ws-border)] flex items-center justify-between gap-2"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <BirdAvatar avatarId={p.avatarId} alt={p.displayName} size="xs" />
+                        <span className="text-xs font-bold truncate">{p.displayName}</span>
                       </div>
-                    );
-                  })}
+                      <button
+                        type="button"
+                        onClick={() => onHideProfile(p.id)}
+                        className="px-2.5 py-1 rounded-lg ws-btn-secondary text-[10px] font-extrabold inline-flex items-center gap-1 shrink-0"
+                      >
+                        <EyeOff className="w-3 h-3" />
+                        Ocultar
+                      </button>
+                    </div>
+                  ))}
                 </div>
               ) : (
                 <div className="text-[11px] text-[var(--ws-text-muted)] text-center py-2">
@@ -445,6 +544,197 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             </div>
           )}
         </div>
+
+        {/* División aparte: Perfiles de otras personas del grupo, en desplegables separados por persona */}
+        {otherOwnerGroups.length > 0 && (
+          <div className="pt-2.5 border-t border-[var(--ws-border)] space-y-2">
+            <div className="text-[10px] font-black uppercase tracking-wider text-[var(--ws-text-muted)]">
+              Perfiles de otras personas del grupo (ocultos por defecto)
+            </div>
+            {otherOwnerGroups.map((group) => {
+              const isOpen = Boolean(openOwnerGroups[group.groupKey]);
+              const query = (ownerSearch[group.groupKey] ?? '').trim().toLowerCase();
+              const filteredList = !query
+                ? group.profiles
+                : group.profiles.filter((p) => p.displayName.toLowerCase().includes(query));
+              return (
+                <div key={group.groupKey} className="space-y-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setOpenOwnerGroups((prev) => ({
+                        ...prev,
+                        [group.groupKey]: !prev[group.groupKey],
+                      }))
+                    }
+                    className="w-full py-2.5 px-3 rounded-xl bg-[var(--ws-bg)] border border-[var(--ws-border)] hover:border-[var(--ws-primary)]/50 text-left flex items-center justify-between gap-2 transition"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      {isOpen ? (
+                        <ChevronDown className="w-4 h-4 text-[var(--ws-primary)] shrink-0" />
+                      ) : (
+                        <ChevronRight className="w-4 h-4 text-[var(--ws-text-muted)] shrink-0" />
+                      )}
+                      {group.ownerProfile && (
+                        <BirdAvatar
+                          avatarId={group.ownerProfile.avatarId}
+                          alt={group.ownerProfile.displayName}
+                          size="xs"
+                        />
+                      )}
+                      <div className="min-w-0">
+                        <div className="text-xs font-extrabold truncate">
+                          {group.title} ({group.profiles.length})
+                        </div>
+                        <div className="text-[10px] text-[var(--ws-text-muted)]">
+                          {group.visibleCount > 0
+                            ? `${group.visibleCount} visible(s) · ${group.hiddenCount} oculto(s)`
+                            : `${group.hiddenCount} oculto(s) para ti`}
+                        </div>
+                      </div>
+                    </div>
+                    <span className="text-[10px] font-bold text-[var(--ws-primary)] shrink-0">
+                      {isOpen ? 'Cerrar' : 'Ver'}
+                    </span>
+                  </button>
+
+                  {isOpen && (
+                    <div className="p-2.5 rounded-xl bg-[var(--ws-bg)] border border-[var(--ws-border)] space-y-2">
+                      {group.profiles.length > 6 && (
+                        <input
+                          type="text"
+                          value={ownerSearch[group.groupKey] ?? ''}
+                          onChange={(e) =>
+                            setOwnerSearch((prev) => ({
+                              ...prev,
+                              [group.groupKey]: e.target.value,
+                            }))
+                          }
+                          placeholder={`Buscar en ${group.title}...`}
+                          className="w-full px-3 py-1.5 rounded-lg bg-[var(--ws-surface)] border border-[var(--ws-border)] text-xs font-semibold"
+                        />
+                      )}
+                      <div className="space-y-1.5 max-h-56 overflow-y-auto">
+                        {filteredList.map((p) => {
+                          const pMatches = matchCountsByProfile.get(p.id) ?? 0;
+                          const isShown = visibleSet.has(p.id);
+                          return (
+                            <div
+                              key={p.id}
+                              className="p-2 rounded-lg bg-[var(--ws-surface)] border border-[var(--ws-border)] flex items-center justify-between gap-2"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <BirdAvatar avatarId={p.avatarId} alt={p.displayName} size="xs" />
+                                <div className="min-w-0">
+                                  <div className="text-xs font-extrabold truncate">
+                                    {p.displayName}
+                                  </div>
+                                  <div className="text-[10px] text-[var(--ws-text-muted)] inline-flex items-center gap-1">
+                                    {p.status === 'claimed' ? (
+                                      <>
+                                        <UserCheck className="w-3 h-3 text-emerald-500" />
+                                        Cuenta vinculada
+                                      </>
+                                    ) : (
+                                      'Sin cuenta'
+                                    )}
+                                    {pMatches > 0 && ` · ${pMatches} part.`}
+                                  </div>
+                                </div>
+                              </div>
+                              {isShown ? (
+                                <button
+                                  type="button"
+                                  onClick={() => onHideProfile(p.id)}
+                                  className="px-2.5 py-1 rounded-lg ws-btn-secondary text-[10px] font-extrabold inline-flex items-center gap-1 shrink-0"
+                                >
+                                  <EyeOff className="w-3 h-3" />
+                                  Ocultar
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => onShowProfile(p.id)}
+                                  className="px-2.5 py-1 rounded-lg ws-btn-primary text-[10px] font-extrabold inline-flex items-center gap-1 shrink-0"
+                                >
+                                  <Eye className="w-3 h-3" />
+                                  Mostrar
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                        {filteredList.length === 0 && (
+                          <div className="text-[11px] text-[var(--ws-text-muted)] text-center py-2">
+                            Ningún perfil coincide con la búsqueda.
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Zona discreta y plegada para eliminar perfiles SIN cuenta (nunca cuentas personales) */}
+        {deletableUnclaimedProfiles.length > 0 && (
+          <div className="pt-2 border-t border-[var(--ws-border)]">
+            <button
+              type="button"
+              onClick={() => setOpenUnclaimedDanger((v) => !v)}
+              className="w-full py-1.5 px-2 rounded-lg text-[11px] font-semibold text-[var(--ws-text-muted)] hover:text-[var(--ws-text)] flex items-center justify-between gap-2"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                {openUnclaimedDanger ? (
+                  <ChevronDown className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronRight className="w-3.5 h-3.5" />
+                )}
+                Opciones avanzadas: borrar perfiles sin cuenta ({deletableUnclaimedProfiles.length})
+              </span>
+            </button>
+
+            {openUnclaimedDanger && (
+              <div className="mt-2 p-2.5 rounded-xl bg-[var(--ws-bg)] border border-[var(--ws-border)] space-y-2">
+                <p className="text-[10px] text-[var(--ws-text-muted)] leading-snug">
+                  Solo se pueden borrar perfiles <strong>sin cuenta vinculada</strong>. Las cuentas personales asignadas a usuarios del grupo están protegidas y nunca pueden ser borradas por otra persona.
+                </p>
+                <div className="space-y-1.5 max-h-44 overflow-y-auto">
+                  {deletableUnclaimedProfiles.map((p) => {
+                    const pMatches = matchCountsByProfile.get(p.id) ?? 0;
+                    return (
+                      <div
+                        key={p.id}
+                        className="p-2 rounded-lg bg-[var(--ws-surface)] border border-[var(--ws-border)] flex items-center justify-between gap-2"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <BirdAvatar avatarId={p.avatarId} alt={p.displayName} size="xs" />
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold truncate">{p.displayName}</div>
+                            <div className="text-[10px] text-[var(--ws-text-muted)]">
+                              Sin cuenta{pMatches > 0 ? ` · ${pMatches} part.` : ''}
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => openDeleteModal(p)}
+                          aria-label={`Eliminar perfil ${p.displayName}`}
+                          className="px-2.5 py-1 rounded-lg text-[10px] font-bold text-[var(--ws-danger)] border border-[var(--ws-danger)]/35 hover:bg-[var(--ws-danger)]/10 inline-flex items-center gap-1 shrink-0"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          Eliminar
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </section>
 
       {/* Copias de seguridad e Importación */}
@@ -659,16 +949,54 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             </div>
           </div>
         )}
+
+        {/* Zona peligrosa plegada al final de Ajustes: solo el titular puede borrar su propia cuenta tras múltiples avisos */}
+        {ownProfile && (
+          <div className="pt-3 mt-2 border-t border-[var(--ws-border)]">
+            <button
+              type="button"
+              onClick={() => setOpenSelfAccountDanger((v) => !v)}
+              className="w-full py-1.5 px-2 rounded-lg text-[10px] font-semibold text-[var(--ws-text-muted)] hover:text-[var(--ws-text)] flex items-center justify-between gap-2"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                {openSelfAccountDanger ? (
+                  <ChevronDown className="w-3 h-3" />
+                ) : (
+                  <ChevronRight className="w-3 h-3" />
+                )}
+                <Lock className="w-3 h-3" />
+                Zona peligrosa · Gestión de baja de mi cuenta
+              </span>
+            </button>
+
+            {openSelfAccountDanger && (
+              <div className="mt-2 p-3 rounded-xl bg-[var(--ws-bg)] border border-[var(--ws-border)] space-y-2.5">
+                <p className="text-[10px] text-[var(--ws-text-muted)] leading-relaxed">
+                  Las cuentas personales vinculadas están protegidas: <strong>nadie más puede borrar tu cuenta</strong> (y tú tampoco puedes borrar las cuentas personales de otros miembros). Si decides darte de baja definitivamente, se requerirá doble verificación de seguridad.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => openDeleteModal(ownProfile)}
+                  className="px-3 py-1.5 rounded-lg text-[11px] font-bold text-[var(--ws-danger)] border border-[var(--ws-danger)]/35 hover:bg-[var(--ws-danger)]/10 inline-flex items-center gap-1.5"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Solicitar eliminación de mi cuenta...
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
         <p className="text-[10px] text-center text-[var(--ws-text-muted)] pt-2 leading-relaxed">
           {ES_STRINGS.legal.disclaimer}
         </p>
       </section>
 
-      {/* Modal de confirmación irreversible para borrar un perfil de usuario */}
+      {/* Modal de confirmación de seguridad reforzada para borrar un perfil o tu propia cuenta */}
       {confirmDeleteProfile && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
-          onClick={() => setConfirmDeleteProfile(null)}
+          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+          onClick={closeDeleteModal}
         >
           <div
             className="w-full max-w-sm ws-card p-5 space-y-3.5"
@@ -679,17 +1007,24 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div className="min-w-0 flex-1">
-                <h3 className="text-base font-black leading-tight">
-                  {confirmDeleteProfile.id === account.profileId
-                    ? '¿Eliminar tu usuario y cuenta?'
+                <div className="text-[10px] font-black uppercase tracking-wider text-[var(--ws-danger)]">
+                  {isDeletingSelf
+                    ? `Verificación de seguridad · Paso ${deleteStep} de 2`
+                    : 'Acción irreversible'}
+                </div>
+                <h3 className="text-base font-black leading-tight mt-0.5">
+                  {isDeletingSelf
+                    ? deleteStep === 1
+                      ? '¿Seguro que quieres eliminar tu cuenta?'
+                      : 'Confirmación final para borrar tu cuenta'
                     : `¿Eliminar el perfil «${confirmDeleteProfile.displayName}»?`}
                 </h3>
                 <p className="text-xs text-[var(--ws-text-muted)] mt-1 leading-relaxed">
-                  <strong>Esta acción no es reversible.</strong> Se eliminará este usuario del grupo y se quitará su fila de las{' '}
+                  <strong>Esta acción no es reversible.</strong> Se eliminará este usuario y se quitará su fila de las{' '}
                   <strong>{matchCountsByProfile.get(confirmDeleteProfile.id) ?? 0}</strong> partida(s) en las que aparece,{' '}
                   <strong>conservando intactos todos los resultados y puntos del resto de jugadores</strong>.
-                  {confirmDeleteProfile.id === account.profileId &&
-                    ' También se cerrará tu sesión en este dispositivo.'}
+                  {isDeletingSelf &&
+                    ' También se desvinculará tu identidad y se cerrará tu sesión en este dispositivo.'}
                 </p>
               </div>
             </div>
@@ -705,33 +1040,88 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                   {confirmDeleteProfile.displayName}
                 </div>
                 <div className="text-[10px] text-[var(--ws-text-muted)]">
-                  {confirmDeleteProfile.status === 'claimed'
-                    ? 'Cuenta vinculada'
-                    : 'Perfil sin cuenta'}
+                  {isDeletingSelf ? 'Tu cuenta personal vinculada' : 'Perfil sin cuenta'}
                 </div>
               </div>
             </div>
 
-            <div className="flex gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setConfirmDeleteProfile(null)}
-                className="flex-1 py-2.5 rounded-xl ws-btn-secondary text-xs font-extrabold"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const targetId = confirmDeleteProfile.id;
-                  setConfirmDeleteProfile(null);
-                  onDeleteProfile(targetId);
-                }}
-                className="flex-1 py-2.5 rounded-xl bg-[var(--ws-danger)] text-white text-xs font-extrabold"
-              >
-                Sí, eliminar usuario
-              </button>
-            </div>
+            {/* Paso 1 para propia cuenta: primer aviso antes de pasar al paso 2 */}
+            {isDeletingSelf && deleteStep === 1 ? (
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={closeDeleteModal}
+                  className="flex-1 py-2.5 rounded-xl ws-btn-secondary text-xs font-extrabold"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDeleteStep(2)}
+                  className="flex-1 py-2.5 rounded-xl bg-[var(--ws-danger)]/85 text-white text-xs font-extrabold"
+                >
+                  Continuar (1/2)
+                </button>
+              </div>
+            ) : (
+              <>
+                <label className="flex items-start gap-2 p-2.5 rounded-xl bg-[var(--ws-bg)] border border-[var(--ws-border)] text-[11px] leading-snug cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={deleteAckChecked}
+                    onChange={(e) => setDeleteAckChecked(e.target.checked)}
+                    className="mt-0.5 accent-[var(--ws-danger)]"
+                  />
+                  <span>
+                    {isDeletingSelf
+                      ? 'Confirmo que entiendo que eliminar mi cuenta es permanente e irreversible.'
+                      : 'Entiendo que borrar este perfil sin cuenta no se puede deshacer y conserva las partidas del resto.'}
+                  </span>
+                </label>
+
+                {isDeletingSelf && (
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="confirm-delete-word"
+                      className="block text-[11px] font-bold text-[var(--ws-text-muted)]"
+                    >
+                      Escribe <strong className="text-[var(--ws-danger)]">ELIMINAR</strong> para confirmar:
+                    </label>
+                    <input
+                      id="confirm-delete-word"
+                      type="text"
+                      autoComplete="off"
+                      value={deleteTypedConfirm}
+                      onChange={(e) => setDeleteTypedConfirm(e.target.value)}
+                      placeholder="ELIMINAR"
+                      className="w-full px-3 py-2 rounded-xl bg-[var(--ws-bg)] border border-[var(--ws-border)] text-xs font-mono font-black uppercase"
+                    />
+                  </div>
+                )}
+
+                <div className="flex gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={closeDeleteModal}
+                    className="flex-1 py-2.5 rounded-xl ws-btn-secondary text-xs font-extrabold"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!deleteAckChecked || (isDeletingSelf && !selfConfirmWordValid)}
+                    onClick={() => {
+                      const targetId = confirmDeleteProfile.id;
+                      closeDeleteModal();
+                      onDeleteProfile(targetId);
+                    }}
+                    className="flex-1 py-2.5 rounded-xl bg-[var(--ws-danger)] text-white text-xs font-extrabold disabled:opacity-35 disabled:cursor-not-allowed"
+                  >
+                    {isDeletingSelf ? 'Eliminar mi cuenta' : 'Sí, eliminar perfil'}
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

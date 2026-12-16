@@ -261,11 +261,39 @@ describe('profileMergeEngine, jsonBackupEngine & duplicateMatchEngine', () => {
       expect(omitResolved.result.resolvedMatches[0].numberOfPlayers).toBe(2);
     }
 
-    // Deleting a profile creates a tombstone and preserves all other players' scores & match metadata
+    // Claimed personal accounts can NEVER be deleted by another user, only by their own owner
+    const withClaimedOwner: Record<string, PlayerProfile> = {
+      ...existingProfiles,
+      'g-1': {
+        ...existingProfiles['g-1'],
+        status: 'claimed',
+        ownerPublicKey: 'pk-owner-1',
+      },
+    };
+    const blockedClaimedDelete = deleteProfilePreservingMatchResults(
+      withClaimedOwner,
+      { [existingMatch.id]: existingMatch },
+      'g-1',
+      'g-2',
+      9999
+    );
+    expect(blockedClaimedDelete.ok).toBe(false);
+
+    const selfClaimedDelete = deleteProfilePreservingMatchResults(
+      withClaimedOwner,
+      { [existingMatch.id]: existingMatch },
+      'g-1',
+      'g-1',
+      9999
+    );
+    expect(selfClaimedDelete.ok).toBe(true);
+
+    // Deleting an unclaimed profile creates a tombstone and preserves all other players' scores & match metadata
     const delRes = deleteProfilePreservingMatchResults(
       existingProfiles,
       { [existingMatch.id]: existingMatch },
       'g-2',
+      'g-1',
       9999
     );
     expect(delRes.ok).toBe(true);

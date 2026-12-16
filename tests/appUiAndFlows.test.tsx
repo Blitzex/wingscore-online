@@ -63,6 +63,17 @@ describe('WingScore Online — UI & End-to-End Flows', () => {
           normalizedName: 'otro grupo',
           avatarId: 'PLAYER_IMAGE_2',
           status: 'unclaimed',
+          createdByProfileId: 'other-owner',
+          createdAt: 1,
+          updatedAt: 1,
+        },
+        'own-hidden-1': {
+          id: 'own-hidden-1',
+          displayName: 'Propio Oculto',
+          normalizedName: 'propio oculto',
+          avatarId: 'PLAYER_IMAGE_3',
+          status: 'unclaimed',
+          createdByProfileId: 'self-1',
           createdAt: 1,
           updatedAt: 1,
         },
@@ -119,17 +130,73 @@ describe('WingScore Online — UI & End-to-End Flows', () => {
           createdAt: 1,
           updatedAt: 1,
         },
+        // Match imported by ANOTHER owner that tags self-1 alongside stranger-1:
+        // stranger-1 must NOT leak into self-1's visible or owned profiles!
+        m2: {
+          id: 'm2',
+          numberOfPlayers: 2,
+          startedAt: '2026-01-02T12:00:00',
+          durationMinutes: 40,
+          expansions: {
+            oceania: true,
+            americas: false,
+            duetMode: false,
+            flockMode: false,
+            endOfRoundType: 'MAJORITY_OF_TARGETED_ITEM',
+          },
+          participants: [
+            {
+              playerId: 'self-1',
+              feathers: 30,
+              bonusCards: 5,
+              roundGoals: 5,
+              eggs: 5,
+              foodOnCards: 1,
+              tuckedCards: 1,
+              nectar: 2,
+              hummingbirds: null,
+              duetTokens: null,
+              tieBreaker: 0,
+              total: 49,
+              placement: 2,
+            },
+            {
+              playerId: 'stranger-1',
+              feathers: 42,
+              bonusCards: 5,
+              roundGoals: 5,
+              eggs: 5,
+              foodOnCards: 1,
+              tuckedCards: 1,
+              nectar: 2,
+              hummingbirds: null,
+              duetTokens: null,
+              tieBreaker: 0,
+              total: 61,
+              placement: 1,
+            },
+          ],
+          hostProfileId: 'other-owner',
+          tieBreakerUsed: false,
+          source: 'wingscore_db',
+          revision: 1,
+          createdAt: 2,
+          updatedAt: 2,
+        },
       },
       settings: {
         themeMode: 'light',
-        hiddenProfileIds: ['self-1', 'other-1', 'other-1', ''],
+        hiddenProfileIds: ['self-1', 'own-hidden-1', 'own-hidden-1', ''],
       } as never,
     });
-    expect(migrated.schemaVersion).toBe(3);
+    expect(migrated.schemaVersion).toBe(4);
     expect(migrated.settings.themeMode).toBe('light');
-    expect(migrated.settings.hiddenProfileIds).toEqual(['other-1']);
+    expect(migrated.settings.hiddenProfileIds).toEqual(['own-hidden-1']);
+    expect(migrated.settings.myOwnedProfileIds).toContain('own-hidden-1');
+    expect(migrated.settings.myOwnedProfileIds).not.toContain('stranger-1');
     expect(migrated.settings.myVisibleProfileIds).toEqual(['self-1', 'friend-1']);
     expect(migrated.settings.myVisibleProfileIds).not.toContain('stranger-1');
+    expect(migrated.settings.myVisibleProfileIds).not.toContain('own-hidden-1');
     expect(migrated.groupConfig.globalModeEnabled).toBe(true);
   });
 
@@ -278,13 +345,14 @@ describe('WingScore Online — UI & End-to-End Flows', () => {
       expect(screen.queryByRole('button', { name: /Invitado Dos/i })).not.toBeInTheDocument();
     });
 
-    // Open Ajustes -> Otros perfiles del grupo (1) and restore Invitado Dos
+    // Open Ajustes -> expand "Mis perfiles ocultos (1)" collapsible dropdown and restore Invitado Dos
     fireEvent.click(screen.getByRole('button', { name: /^Ajustes$/i }));
-    expect(await screen.findByText(/Otros perfiles del grupo \(1\)/i)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /^Mostrar$/i }));
+    const myHiddenToggle = await screen.findByRole('button', { name: /Mis perfiles ocultos \(1\)/i });
+    fireEvent.click(myHiddenToggle);
+    fireEvent.click(await screen.findByRole('button', { name: /^Mostrar$/i }));
 
     await waitFor(() => {
-      expect(screen.getByText(/Otros perfiles del grupo \(0\)/i)).toBeInTheDocument();
+      expect(screen.getByText(/Mis perfiles ocultos \(0\)/i)).toBeInTheDocument();
     });
 
     // Return to Inicio and confirm Invitado Dos is visible again
@@ -415,5 +483,106 @@ describe('WingScore Online — UI & End-to-End Flows', () => {
     expect(screen.getByRole('button', { name: /Compartir \(iPhone\)/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^Android$/i }));
     expect(screen.getByRole('button', { name: /Compartir \(Android\)/i })).toBeInTheDocument();
+  });
+
+  it('separates own hidden profiles from other owners dropdowns, protects other claimed accounts even for admins, and requires 2-step ELIMINAR for own account', async () => {
+    const persisted = createInitialAppState();
+    persisted.localAccount = {
+      profileId: 'p-self',
+      displayName: 'Titular Uno',
+      avatarId: 'PLAYER_IMAGE_0',
+      ownerPublicKey: 'a'.repeat(64),
+      recoveryKey: 'b'.repeat(64),
+      isAdmin: true,
+      createdAt: 100,
+    };
+    persisted.groupConfig.inviteCode = 'TEST-9999';
+    persisted.profiles = {
+      'p-self': {
+        id: 'p-self',
+        displayName: 'Titular Uno',
+        normalizedName: 'titular uno',
+        avatarId: 'PLAYER_IMAGE_0',
+        status: 'claimed',
+        ownerPublicKey: 'a'.repeat(64),
+        createdByProfileId: 'p-self',
+        createdAt: 100,
+        updatedAt: 100,
+      },
+      'p-own-hidden': {
+        id: 'p-own-hidden',
+        displayName: 'Oculto Propio',
+        normalizedName: 'oculto propio',
+        avatarId: 'PLAYER_IMAGE_1',
+        status: 'unclaimed',
+        createdByProfileId: 'p-self',
+        createdAt: 100,
+        updatedAt: 100,
+      },
+      'p-other-claimed': {
+        id: 'p-other-claimed',
+        displayName: 'Titular Dos',
+        normalizedName: 'titular dos',
+        avatarId: 'PLAYER_IMAGE_2',
+        status: 'claimed',
+        ownerPublicKey: 'c'.repeat(64),
+        createdByProfileId: 'p-self',
+        createdAt: 100,
+        updatedAt: 100,
+      },
+      'p-other-guest': {
+        id: 'p-other-guest',
+        displayName: 'Invitado Ajeno',
+        normalizedName: 'invitado ajeno',
+        avatarId: 'PLAYER_IMAGE_3',
+        status: 'unclaimed',
+        createdByProfileId: 'p-other-claimed',
+        createdAt: 100,
+        updatedAt: 100,
+      },
+    };
+    persisted.settings.hiddenProfileIds = ['p-own-hidden'];
+    persisted.settings.myOwnedProfileIds = ['p-self', 'p-own-hidden', 'p-other-claimed'];
+    persisted.settings.myVisibleProfileIds = ['p-self', 'p-other-claimed'];
+    for (const [secId, def] of TUTORIAL_BY_SECTION.entries()) {
+      persisted.tutorialProgress[secId] = {
+        completedVersion: def.version,
+        seenStepIds: def.steps.map((s) => s.id),
+        updatedAt: 100,
+      };
+    }
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(persisted));
+
+    render(<App />);
+
+    // Open Ajustes
+    fireEvent.click(await screen.findByRole('button', { name: /^Ajustes$/i }));
+
+    // 1. Own hidden profile is strictly inside "Mis perfiles ocultos (1)" dropdown (collapsed by default)
+    expect(screen.queryByText('Oculto Propio')).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: /Mis perfiles ocultos \(1\)/i }));
+    expect(await screen.findByText('Oculto Propio')).toBeInTheDocument();
+
+    // 2. Other user's profile is strictly inside its own collapsible "Perfiles de Titular Dos (1)" dropdown
+    expect(screen.queryByText('Invitado Ajeno')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Perfiles de Titular Dos \(1\)/i }));
+    expect(await screen.findByText('Invitado Ajeno')).toBeInTheDocument();
+
+    // 3. Even as admin, Titular Dos (claimed) must NEVER appear in the unclaimed delete zone
+    fireEvent.click(screen.getByRole('button', { name: /Opciones avanzadas: borrar perfiles sin cuenta/i }));
+    expect(screen.queryByLabelText(/Eliminar perfil Titular Dos/i)).not.toBeInTheDocument();
+
+    // 4. Deleting own account requires opening collapsed Zona peligrosa + Paso 1/2 + checkbox + typing ELIMINAR
+    fireEvent.click(screen.getByRole('button', { name: /Zona peligrosa/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /Solicitar eliminación de mi cuenta/i }));
+    expect(await screen.findByText(/Paso 1 de 2/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Continuar \(1\/2\)/i }));
+    expect(await screen.findByText(/Paso 2 de 2/i)).toBeInTheDocument();
+    const finalDelBtn = screen.getByRole('button', { name: /^Eliminar mi cuenta$/i });
+    expect(finalDelBtn).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox'));
+    expect(finalDelBtn).toBeDisabled();
+    fireEvent.change(screen.getByPlaceholderText('ELIMINAR'), { target: { value: 'ELIMINAR' } });
+    expect(finalDelBtn).not.toBeDisabled();
   });
 });

@@ -35,7 +35,7 @@ export const SECTION_TUTORIALS: readonly SectionTutorialDef[] = [
     sectionId: 'home',
     title: 'Inicio y Perfiles del Grupo',
     subtitle: 'Tus perfiles visibles, cuentas vinculadas y partidas en vivo',
-    version: '1.0.9',
+    version: '1.0.10',
     steps: [
       {
         id: 'home-global-base',
@@ -57,10 +57,10 @@ export const SECTION_TUTORIALS: readonly SectionTutorialDef[] = [
       },
       {
         id: 'home-hide-profiles',
-        sinceVersion: '1.0.9',
-        title: 'Solo tus perfiles visibles en Inicio',
-        body: 'En Inicio solo aparecen tus propios perfiles (los que importes, añadas o con los que juegues). Puedes ocultar cualquiera con «Ocultar» si no lo quieres en primer plano; los perfiles añadidos por otras personas del grupo quedan aparte en Ajustes → Otros perfiles del grupo por si algún día quieres mostrar alguno.',
-        highlightTip: 'Es solo visual en tu móvil: no borra ninguna partida ni afecta a lo que ven los demás.',
+        sinceVersion: '1.0.10',
+        title: 'Solo tus perfiles propios en Inicio',
+        body: 'En Inicio solo aparecen los perfiles de tu propio círculo (los que tú hayas importado o añadido). Los perfiles subidos por otras personas del grupo nunca se mezclan aquí por defecto: están separados por persona en desplegables dentro de Ajustes.',
+        highlightTip: 'Si ocultas alguno de tus propios perfiles con «Ocultar», pasará a «Mis perfiles ocultos» en Ajustes sin afectar a nadie más.',
       },
       {
         id: 'home-share-app',
@@ -187,8 +187,8 @@ export const SECTION_TUTORIALS: readonly SectionTutorialDef[] = [
   {
     sectionId: 'settings',
     title: 'Ajustes, Respaldo y Administración',
-    subtitle: 'Temas, otros perfiles del grupo, borrado seguro, copia JSON y actualizaciones',
-    version: '1.0.9',
+    subtitle: 'Temas, perfiles por usuario, protección de cuentas, copia JSON y actualizaciones',
+    version: '1.0.10',
     steps: [
       {
         id: 'settings-themes-backup',
@@ -212,9 +212,9 @@ export const SECTION_TUTORIALS: readonly SectionTutorialDef[] = [
       },
       {
         id: 'settings-hidden-profiles',
-        sinceVersion: '1.0.9',
-        title: 'Otros perfiles del grupo y borrado irreversible',
-        body: 'En «Otros perfiles del grupo» ves aparte los perfiles importados por otras personas o los que hayas ocultado, y puedes pulsar «Mostrar» para añadir alguno a tu Inicio. También puedes borrar permanentemente perfiles sin cuenta (o tu propia cuenta en Editar perfil) con aviso irreversible sin perder los resultados ni puntos del resto de jugadores.',
+        sinceVersion: '1.0.10',
+        title: 'Desplegables por persona y protección de cuentas',
+        body: 'En «Perfiles y visibilidad» encontrarás desplegables separados: tus propios perfiles ocultos en «Mis perfiles ocultos» y los perfiles subidos por cada miembro del grupo en apartados independientes («Perfiles de ...»). Las cuentas personales vinculadas están protegidas y nunca pueden ser borradas por otra persona; solo su propio titular puede darse de baja desde la Zona peligrosa al final de Ajustes tras doble verificación.',
       },
     ],
   },

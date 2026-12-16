@@ -433,21 +433,35 @@ export function mergeIncomingProfile(
   incoming: PlayerProfile
 ): PlayerProfile {
   if (!existing) return incoming;
+  const withPreservedOwner = (winner: PlayerProfile, loser: PlayerProfile): PlayerProfile => {
+    if (winner.createdByProfileId || !loser.createdByProfileId) return winner;
+    return { ...winner, createdByProfileId: loser.createdByProfileId };
+  };
   // Deletion tombstones always beat older snapshots (prevents relays/seed from resurrecting deleted profiles)
   if (existing.deleted && !incoming.deleted) {
-    return incoming.updatedAt > existing.updatedAt ? incoming : existing;
+    return incoming.updatedAt > existing.updatedAt
+      ? withPreservedOwner(incoming, existing)
+      : withPreservedOwner(existing, incoming);
   }
   if (incoming.deleted && !existing.deleted) {
-    return incoming.updatedAt >= existing.updatedAt ? incoming : existing;
+    return incoming.updatedAt >= existing.updatedAt
+      ? withPreservedOwner(incoming, existing)
+      : withPreservedOwner(existing, incoming);
   }
   // Newer updatedAt always wins, except an unclaimed stale snapshot cannot overwrite a claimed profile
   if (existing.status === 'claimed' && incoming.status === 'unclaimed') {
-    return incoming.updatedAt > existing.updatedAt ? incoming : existing;
+    return incoming.updatedAt > existing.updatedAt
+      ? withPreservedOwner(incoming, existing)
+      : withPreservedOwner(existing, incoming);
   }
   if (incoming.status === 'claimed' && existing.status === 'unclaimed') {
-    return incoming.updatedAt >= existing.updatedAt ? incoming : existing;
+    return incoming.updatedAt >= existing.updatedAt
+      ? withPreservedOwner(incoming, existing)
+      : withPreservedOwner(existing, incoming);
   }
-  return incoming.updatedAt >= existing.updatedAt ? incoming : existing;
+  return incoming.updatedAt >= existing.updatedAt
+    ? withPreservedOwner(incoming, existing)
+    : withPreservedOwner(existing, incoming);
 }
 
 export function mergeIncomingMatch(

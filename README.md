@@ -4,6 +4,11 @@ Aplicación móvil Android (Capacitor + React + TypeScript + Java) y PWA instala
 
 ## Novedades
 
+### v1.0.10 (Desplegables por usuario, propiedad de perfiles y protección total de cuentas)
+- **Separación estricta por propietario (`schemaVersion: 4`):** cada perfil registra quién lo creó o importó (`createdByProfileId`), evitando que perfiles de backups de otros miembros se cuelen en tu Inicio aunque hayas coincidido en una partida importada por ellos.
+- **Ajustes organizados por desplegables:** «Mis perfiles ocultos» queda estrictamente separado de los perfiles de otras personas, agrupados en desplegables independientes por dueño («Perfiles de ...»), todos plegados por defecto.
+- **Protección total de cuentas vinculadas y borrado reforzado:** nadie (ni siquiera un administrador) puede borrar la cuenta personal vinculada de otra persona; los botones de borrado de perfiles sin cuenta pasan a un desplegable avanzado aparte con confirmación obligatoria, y dar de baja tu propia cuenta queda en la Zona peligrosa al final de Ajustes con verificación en 2 pasos + casilla + palabra `ELIMINAR`.
+
 ### v1.0.9 (Separación automática de perfiles, borrado seguro de usuarios y duplicados por puntuación exacta)
 - **Separación por usuario (`schemaVersion: 3`):** Inicio y Clasificaciones muestran solo tus propios perfiles visibles (los que importas, añades o juegas con ellos); los perfiles subidos por otras personas del grupo quedan aparte en **Ajustes → Otros perfiles del grupo** (sin ensuciar Inicio).
 - **Borrado seguro de usuarios:** permite borrar perfiles sin cuenta o tu propia cuenta desde Ajustes con aviso de seguridad irreversible y *tombstone* sincronizado, conservando intactos los resultados y puntos del resto de jugadores.

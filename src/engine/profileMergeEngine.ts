@@ -26,7 +26,8 @@ export function createUnclaimedProfile(
   displayName: string,
   avatarId = DEFAULT_BIRD_AVATAR_ID,
   now = Date.now(),
-  explicitId?: string
+  explicitId?: string,
+  createdByProfileId?: string
 ): PlayerProfile {
   const cleanName = displayName.trim();
   return {
@@ -35,9 +36,66 @@ export function createUnclaimedProfile(
     normalizedName: normalizePlayerName(cleanName),
     avatarId: avatarId || DEFAULT_BIRD_AVATAR_ID,
     status: 'unclaimed',
+    ...(createdByProfileId ? { createdByProfileId } : {}),
     createdAt: now,
     updatedAt: now,
   };
+}
+
+/**
+ * Infers which group member originally created/imported a profile:
+ * 1. Explicit `createdByProfileId` stamped on creation/import.
+ * 2. Fallback for legacy profiles: dominant `hostProfileId` across non-deleted imported matches containing this profile.
+ */
+export function inferProfileOwnerId(
+  profile: PlayerProfile,
+  matches: Record<string, MatchRecord>
+): string | null {
+  if (profile.createdByProfileId) return profile.createdByProfileId;
+  const hostCounts = new Map<string, number>();
+  for (const m of Object.values(matches)) {
+    if (!m || m.deleted || !m.hostProfileId) continue;
+    if (!m.participants.some((pt) => pt.playerId === profile.id)) continue;
+    const weight = m.source === 'live' ? 1 : 3;
+    hostCounts.set(m.hostProfileId, (hostCounts.get(m.hostProfileId) ?? 0) + weight);
+  }
+  let bestHost: string | null = null;
+  let bestScore = 0;
+  for (const [hostId, score] of hostCounts.entries()) {
+    if (score > bestScore) {
+      bestScore = score;
+      bestHost = hostId;
+    }
+  }
+  return bestHost;
+}
+
+/**
+ * Computes the profile IDs belonging to a user's own personal circle purely from ownership & matches
+ * hosted/imported by that user (never pulling in third-party players from another user's imports).
+ */
+export function computeOwnProfileCircleIds(
+  localProfileId: string,
+  profiles: Record<string, PlayerProfile>,
+  matches: Record<string, MatchRecord>
+): string[] {
+  const own = new Set<string>([localProfileId]);
+  for (const p of Object.values(profiles)) {
+    if (!p || p.deleted) continue;
+    if (p.createdByProfileId === localProfileId) {
+      own.add(p.id);
+    }
+  }
+  for (const m of Object.values(matches)) {
+    if (!m || m.deleted) continue;
+    if (m.hostProfileId !== localProfileId) continue;
+    for (const part of m.participants) {
+      if (!profiles[part.playerId]?.deleted) {
+        own.add(part.playerId);
+      }
+    }
+  }
+  return Array.from(own);
 }
 
 export function createClaimedProfile(
@@ -294,6 +352,7 @@ export function deleteProfilePreservingMatchResults(
   profiles: Record<string, PlayerProfile>,
   matches: Record<string, MatchRecord>,
   profileId: string,
+  requesterProfileId?: string,
   now = Date.now()
 ):
   | {
@@ -308,6 +367,16 @@ export function deleteProfilePreservingMatchResults(
   const target = profiles[profileId];
   if (!target || target.deleted) {
     return { ok: false, error: 'El perfil seleccionado ya no existe.' };
+  }
+  if (
+    target.status === 'claimed' &&
+    requesterProfileId &&
+    requesterProfileId !== target.id
+  ) {
+    return {
+      ok: false,
+      error: 'Las cuentas personales vinculadas solo pueden ser eliminadas por su propio titular.',
+    };
   }
 
   const deletedProfile: PlayerProfile = {
@@ -433,7 +502,9 @@ export function resolveImportedBundleWithMapping(
       const created = createUnclaimedProfile(
         choice.customName?.trim() || rawPlayer.name,
         choice.avatarId || rawPlayer.avatarId,
-        now
+        now,
+        undefined,
+        hostProfileId
       );
       newProfiles.push(created);
       sourceToGlobalProfileId[rawPlayer.sourceId] = created.id;
