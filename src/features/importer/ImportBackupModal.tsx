@@ -8,6 +8,7 @@ import {
   GitCompare,
   Upload,
   UserCheck,
+  UserMinus,
   UserPlus,
   X,
 } from 'lucide-react';
@@ -38,8 +39,10 @@ interface ImportBackupModalProps {
   onShowImportTutorial: () => void;
   onCommitImport: (params: {
     newProfiles: PlayerProfile[];
+    mappedProfileIds: string[];
     matchesToSave: MatchRecord[];
     skippedDuplicatesCount: number;
+    omittedPlayersCount: number;
   }) => void;
   onClose: () => void;
 }
@@ -61,16 +64,23 @@ export const ImportBackupModal: React.FC<ImportBackupModalProps> = ({
   const [mappingIndex, setMappingIndex] = useState(0);
   const [mappingChoices, setMappingChoices] = useState<Record<string, ImportPlayerMappingChoice>>({});
   const [newProfilesPreview, setNewProfilesPreview] = useState<PlayerProfile[]>([]);
+  const [mappedProfileIdsPreview, setMappedProfileIdsPreview] = useState<string[]>([]);
+  const [omittedCountPreview, setOmittedCountPreview] = useState(0);
   const [duplicateItems, setDuplicateItems] = useState<DuplicateMatchAnalysisItem[]>([]);
   /** Decision per exact_duplicate match id: 'skip' (same match) | 'keep_separate' */
   const [duplicateDecisions, setDuplicateDecisions] = useState<Record<string, 'skip' | 'keep_separate'>>({});
 
+  // Pin logged-in user's own profile at the very top so they never accidentally create a duplicate of themselves
   const globalProfilesList = useMemo(
     () =>
-      Object.values(existingProfiles).sort((a, b) =>
-        a.displayName.localeCompare(b.displayName, 'es')
-      ),
-    [existingProfiles]
+      Object.values(existingProfiles)
+        .filter((p) => !p.deleted)
+        .sort((a, b) => {
+          if (a.id === hostProfileId) return -1;
+          if (b.id === hostProfileId) return 1;
+          return a.displayName.localeCompare(b.displayName, 'es');
+        }),
+    [existingProfiles, hostProfileId]
   );
 
   if (!open) return null;
@@ -81,6 +91,8 @@ export const ImportBackupModal: React.FC<ImportBackupModalProps> = ({
     setMappingIndex(0);
     setMappingChoices({});
     setNewProfilesPreview([]);
+    setMappedProfileIdsPreview([]);
+    setOmittedCountPreview(0);
     setDuplicateItems([]);
     setDuplicateDecisions({});
     setError('');
@@ -176,6 +188,8 @@ export const ImportBackupModal: React.FC<ImportBackupModalProps> = ({
       }
 
       setNewProfilesPreview(resolved.result.newProfiles);
+      setMappedProfileIdsPreview(resolved.result.mappedGlobalProfileIds);
+      setOmittedCountPreview(resolved.result.omittedCount);
       setDuplicateItems(analysis);
       setDuplicateDecisions(defaultDecisions);
       setStep('duplicates');
@@ -204,8 +218,10 @@ export const ImportBackupModal: React.FC<ImportBackupModalProps> = ({
 
     onCommitImport({
       newProfiles: newProfilesPreview,
+      mappedProfileIds: mappedProfileIdsPreview,
       matchesToSave,
       skippedDuplicatesCount,
+      omittedPlayersCount: omittedCountPreview,
     });
     resetAndClose();
   };
@@ -343,8 +359,13 @@ export const ImportBackupModal: React.FC<ImportBackupModalProps> = ({
               {globalProfilesList.length > 0 && (
                 <div className="space-y-2 max-h-56 overflow-y-auto">
                   {globalProfilesList.map((gp) => {
+                    const isSelf = gp.id === hostProfileId;
+                    const normRaw = normalizePlayerName(currentRawPlayer.name);
                     const exactNameHint =
-                      normalizePlayerName(gp.displayName) === normalizePlayerName(currentRawPlayer.name);
+                      normalizePlayerName(gp.displayName) === normRaw ||
+                      (isSelf &&
+                        Boolean(gp.preClaimDisplayName) &&
+                        normalizePlayerName(gp.preClaimDisplayName!) === normRaw);
                     return (
                       <button
                         key={gp.id}
@@ -353,15 +374,20 @@ export const ImportBackupModal: React.FC<ImportBackupModalProps> = ({
                           handleSelectMappingForCurrent({ action: 'merge', targetProfileId: gp.id })
                         }
                         className={`w-full p-2.5 rounded-xl border flex items-center gap-3 text-left transition ${
-                          exactNameHint
+                          exactNameHint || isSelf
                             ? 'bg-[var(--ws-primary-soft)] border-[var(--ws-primary)]'
                             : 'bg-[var(--ws-bg)] border-[var(--ws-border)] hover:border-[var(--ws-primary)]'
                         }`}
                       >
                         <BirdAvatar avatarId={gp.avatarId} alt={gp.displayName} size="sm" />
                         <div className="min-w-0 flex-1">
-                          <div className="text-sm font-extrabold truncate flex items-center gap-1.5">
+                          <div className="text-sm font-extrabold truncate flex items-center gap-1.5 flex-wrap">
                             {gp.displayName}
+                            {isSelf && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-600 text-white">
+                                Tu cuenta
+                              </span>
+                            )}
                             {exactNameHint && (
                               <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[var(--ws-primary)] text-[var(--ws-on-primary)]">
                                 Coincide
@@ -369,9 +395,11 @@ export const ImportBackupModal: React.FC<ImportBackupModalProps> = ({
                             )}
                           </div>
                           <div className="text-[11px] text-[var(--ws-text-muted)]">
-                            {gp.status === 'claimed'
-                              ? 'Cuenta vinculada · sus partidas se sincronizarán automáticamente'
-                              : 'Perfil sin cuenta · fusionar historial'}
+                            {isSelf
+                              ? 'Tu propia cuenta · selecciona esto si este jugador eres tú'
+                              : gp.status === 'claimed'
+                                ? 'Cuenta vinculada · sus partidas se sincronizarán automáticamente'
+                                : 'Perfil sin cuenta · fusionar historial'}
                           </div>
                         </div>
                         <UserCheck className="w-4 h-4 text-[var(--ws-primary)] shrink-0" />
@@ -394,6 +422,15 @@ export const ImportBackupModal: React.FC<ImportBackupModalProps> = ({
               >
                 <UserPlus className="w-4 h-4" />
                 No existe aún · Crear perfil «{currentRawPlayer.name}» (Sin cuenta)
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleSelectMappingForCurrent({ action: 'omit' })}
+                className="w-full p-2.5 rounded-xl ws-btn-secondary text-xs font-bold text-[var(--ws-text-muted)] flex items-center justify-center gap-1.5"
+              >
+                <UserMinus className="w-3.5 h-3.5 text-[var(--ws-danger)]" />
+                Omitir a «{currentRawPlayer.name}» (no crear perfil, conservar partidas del resto)
               </button>
 
               {mappingIndex > 0 && (

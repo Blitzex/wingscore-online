@@ -11,6 +11,7 @@ import {
   adminUnclaimProfile,
   claimUnclaimedProfile,
   createUnclaimedProfile,
+  deleteProfilePreservingMatchResults,
   resolveImportedBundleWithMapping,
   type ImportPlayerMappingChoice,
 } from '../src/engine/profileMergeEngine';
@@ -228,5 +229,53 @@ describe('profileMergeEngine, jsonBackupEngine & duplicateMatchEngine', () => {
     // Admin merge prevents merging two players who played in the same match
     const badMerge = adminMergeProfiles(existingProfiles, { [existingMatch.id]: existingMatch }, 'g-2', 'g-1');
     expect(badMerge.ok).toBe(false);
+
+    // Duplicate detection ignores different start hour/date/duration when 100% of category scores match
+    const shiftedHourImport: MatchRecord = {
+      ...resolved.result.resolvedMatches[0],
+      startedAt: '2026-09-02T01:15:00',
+      durationMinutes: 120,
+    };
+    const shiftedDup = analyzeImportedMatchDuplicates(
+      [shiftedHourImport],
+      [existingMatch],
+      (id) => existingProfiles[id]?.displayName ?? id
+    );
+    expect(shiftedDup[0].kind).toBe('exact_duplicate');
+
+    // Omitting a player on import skips creating them while preserving other players' match scores
+    const omitResolved = resolveImportedBundleWithMapping(
+      parsedJson.bundle,
+      existingProfiles,
+      {
+        'g-1': { action: 'merge', targetProfileId: 'g-1' },
+        'g-2': { action: 'omit' },
+      },
+      'g-1'
+    );
+    expect(omitResolved.ok).toBe(true);
+    if (omitResolved.ok) {
+      expect(omitResolved.result.omittedCount).toBe(1);
+      expect(omitResolved.result.resolvedMatches[0].participants).toHaveLength(1);
+      expect(omitResolved.result.resolvedMatches[0].participants[0].playerId).toBe('g-1');
+      expect(omitResolved.result.resolvedMatches[0].numberOfPlayers).toBe(2);
+    }
+
+    // Deleting a profile creates a tombstone and preserves all other players' scores & match metadata
+    const delRes = deleteProfilePreservingMatchResults(
+      existingProfiles,
+      { [existingMatch.id]: existingMatch },
+      'g-2',
+      9999
+    );
+    expect(delRes.ok).toBe(true);
+    if (delRes.ok) {
+      expect(delRes.deletedProfile.deleted).toBe(true);
+      expect(delRes.matches[existingMatch.id].deleted).toBeUndefined();
+      expect(delRes.matches[existingMatch.id].numberOfPlayers).toBe(2);
+      expect(delRes.matches[existingMatch.id].participants).toHaveLength(1);
+      expect(delRes.matches[existingMatch.id].participants[0].playerId).toBe('g-1');
+      expect(delRes.matches[existingMatch.id].participants[0].total).toBe(existingMatch.participants[0].total);
+    }
   });
 });

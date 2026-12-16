@@ -32,6 +32,7 @@ import {
   claimUnclaimedProfile,
   createClaimedProfile,
   createUnclaimedProfile,
+  deleteProfilePreservingMatchResults,
   generateStableId,
   normalizePlayerName,
 } from './engine/profileMergeEngine';
@@ -512,17 +513,33 @@ export const App: React.FC = () => {
   }, []);
 
   // Visible profiles & matches respecting globalModeEnabled master switch
+  // Active (non-deleted) profiles map — keeps tombstones in state.profiles so relays/seed never resurrect deleted profiles
+  const activeProfilesMap = useMemo(() => {
+    const out: Record<string, PlayerProfile> = {};
+    for (const [id, p] of Object.entries(state.profiles)) {
+      if (!p.deleted) out[id] = p;
+    }
+    return out;
+  }, [state.profiles]);
+
   const visibleProfiles = useMemo(() => {
     if (state.groupConfig.globalModeEnabled || !state.localAccount) {
-      return state.profiles;
+      return activeProfilesMap;
     }
     const allowed = new Set([state.localAccount.profileId, ...state.friendProfileIds]);
     const filtered: Record<string, PlayerProfile> = {};
-    for (const [id, p] of Object.entries(state.profiles)) {
+    for (const [id, p] of Object.entries(activeProfilesMap)) {
       if (allowed.has(id)) filtered[id] = p;
     }
     return filtered;
-  }, [state.profiles, state.groupConfig.globalModeEnabled, state.localAccount, state.friendProfileIds]);
+  }, [activeProfilesMap, state.groupConfig.globalModeEnabled, state.localAccount, state.friendProfileIds]);
+
+  const effectiveMyVisibleProfileIds = useMemo(() => {
+    const selfId = state.localAccount?.profileId;
+    if (!selfId) return [];
+    const base = state.settings.myVisibleProfileIds ?? [selfId];
+    return Array.from(new Set([selfId, ...base.filter((id) => Boolean(activeProfilesMap[id]))]));
+  }, [state.localAccount?.profileId, state.settings.myVisibleProfileIds, activeProfilesMap]);
 
   // Active (non-deleted) matches map — keeps tombstones in state.matches so relays/seed never resurrect deleted matches
   const activeMatchesMap = useMemo(() => {
@@ -608,6 +625,9 @@ export const App: React.FC = () => {
       settings: {
         ...prev.settings,
         hiddenProfileIds: prev.settings.hiddenProfileIds.filter((id) => id !== finalProfile.id),
+        // Start clean for new accounts: only their own profile is visible in Inicio;
+        // other group profiles stay neatly in "Otros perfiles del grupo" until imported or enabled.
+        myVisibleProfileIds: [finalProfile.id],
       },
       // Queue directly in state so the authenticated relay handle started by useEffect
       // always flushes the claimed profile on open (zero race condition on socket restart).
@@ -637,52 +657,147 @@ export const App: React.FC = () => {
 
   const handleHideProfile = useCallback(
     (profileId: string) => {
-      if (stateRef.current.localAccount?.profileId === profileId) {
+      const selfId = stateRef.current.localAccount?.profileId;
+      if (selfId === profileId) {
         showToast('No puedes ocultar tu propio perfil.');
         return;
       }
       const targetName = stateRef.current.profiles[profileId]?.displayName ?? 'Jugador';
       setState((prev) => {
-        if (prev.settings.hiddenProfileIds.includes(profileId)) return prev;
+        const currentVisible =
+          prev.settings.myVisibleProfileIds ??
+          Object.keys(prev.profiles).filter((id) => !prev.profiles[id]?.deleted);
         return {
           ...prev,
           settings: {
             ...prev.settings,
-            hiddenProfileIds: [...prev.settings.hiddenProfileIds, profileId],
+            myVisibleProfileIds: currentVisible.filter((id) => id !== profileId),
+            hiddenProfileIds: Array.from(new Set([...prev.settings.hiddenProfileIds, profileId])),
           },
         };
       });
       setSelectedPlayerIds((prev) => prev.filter((id) => id !== profileId));
-      showToast(`Perfil «${targetName}» ocultado. Puedes mostrarlo en Ajustes → Perfiles ocultos.`);
+      showToast(`«${targetName}» movido a Otros perfiles del grupo (Ajustes).`);
     },
     [showToast]
   );
 
-  const handleUnhideProfile = useCallback(
+  const handleShowProfile = useCallback(
     (profileId: string) => {
       const targetName = stateRef.current.profiles[profileId]?.displayName ?? 'Jugador';
-      setState((prev) => ({
+      setState((prev) => {
+        const selfId = prev.localAccount?.profileId;
+        const currentVisible = prev.settings.myVisibleProfileIds ?? (selfId ? [selfId] : []);
+        return {
+          ...prev,
+          settings: {
+            ...prev.settings,
+            myVisibleProfileIds: Array.from(new Set([...currentVisible, profileId])),
+            hiddenProfileIds: prev.settings.hiddenProfileIds.filter((id) => id !== profileId),
+          },
+        };
+      });
+      showToast(`«${targetName}» añadido a tus perfiles visibles.`);
+    },
+    [showToast]
+  );
+
+  const handleShowAllGroupProfiles = useCallback(() => {
+    setState((prev) => {
+      const allActiveIds = Object.values(prev.profiles)
+        .filter((p) => !p.deleted)
+        .map((p) => p.id);
+      return {
         ...prev,
         settings: {
           ...prev.settings,
+          myVisibleProfileIds: Array.from(new Set(allActiveIds)),
+          hiddenProfileIds: [],
+        },
+      };
+    });
+    showToast('Todos los perfiles del grupo ahora están visibles en Inicio.');
+  }, [showToast]);
+
+  const handleDeleteProfile = useCallback(
+    (profileId: string) => {
+      const current = stateRef.current;
+      const isSelf = current.localAccount?.profileId === profileId;
+      const target = current.profiles[profileId];
+      if (!target || target.deleted) return;
+      if (!isSelf && target.status === 'claimed' && !current.localAccount?.isAdmin) {
+        showToast('No puedes eliminar la cuenta vinculada de otra persona.');
+        return;
+      }
+
+      const res = deleteProfilePreservingMatchResults(
+        current.profiles,
+        current.matches,
+        profileId
+      );
+      if (!res.ok) {
+        showToast(res.error);
+        return;
+      }
+
+      const now = Date.now();
+      setState((prev) => ({
+        ...prev,
+        localAccount: isSelf ? null : prev.localAccount,
+        profiles: res.profiles,
+        matches: res.matches,
+        friendProfileIds: prev.friendProfileIds.filter((id) => id !== profileId),
+        settings: {
+          ...prev.settings,
           hiddenProfileIds: prev.settings.hiddenProfileIds.filter((id) => id !== profileId),
+          myVisibleProfileIds: prev.settings.myVisibleProfileIds
+            ? prev.settings.myVisibleProfileIds.filter((id) => id !== profileId)
+            : null,
         },
       }));
-      showToast(`Perfil «${targetName}» visible de nuevo.`);
+
+      setSelectedPlayerIds((prev) => (isSelf ? [] : prev.filter((id) => id !== profileId)));
+      if (isSelf) {
+        setActiveLiveMatchId(null);
+        setEditingSavedMatchId(null);
+        setActiveTab('home');
+      }
+
+      void (async () => {
+        const ok = await syncHandleRef.current?.publishBulk(
+          [res.deletedProfile],
+          res.updatedMatches
+        );
+        if (!ok) {
+          setState((prev) => ({
+            ...prev,
+            pendingSyncQueue: [
+              ...prev.pendingSyncQueue,
+              {
+                id: generateStableId('mut'),
+                kind: 'upsert_profile' as const,
+                entityId: res.deletedProfile.id,
+                createdAt: now,
+              },
+              ...res.updatedMatches.map((m) => ({
+                id: generateStableId('mut'),
+                kind: 'upsert_match' as const,
+                entityId: m.id,
+                createdAt: now,
+              })),
+            ],
+          }));
+        }
+      })();
+
+      showToast(
+        isSelf
+          ? 'Tu usuario y cuenta han sido eliminados. Los resultados del resto de jugadores se conservan intactos.'
+          : `Perfil «${target.displayName}» eliminado. Los resultados del resto de jugadores se conservan intactos.`
+      );
     },
     [showToast]
   );
-
-  const handleUnhideAllProfiles = useCallback(() => {
-    setState((prev) => ({
-      ...prev,
-      settings: {
-        ...prev.settings,
-        hiddenProfileIds: [],
-      },
-    }));
-    showToast('Todos los perfiles ocultos vuelven a estar visibles.');
-  }, [showToast]);
 
   const handleToggleSelectPlayer = (pid: string) => {
     setSelectedPlayerIds((prev) => {
@@ -697,13 +812,13 @@ export const App: React.FC = () => {
     });
   };
 
-  // Keep only valid existing profile IDs in current match selection
+  // Keep only valid active profile IDs in current match selection
   const validSelectedPlayers = useMemo(
     () =>
       selectedPlayerIds
-        .map((id) => state.profiles[id])
+        .map((id) => activeProfilesMap[id])
         .filter((p): p is PlayerProfile => Boolean(p)),
-    [selectedPlayerIds, state.profiles]
+    [selectedPlayerIds, activeProfilesMap]
   );
 
   const handleOpenNewMatchSetup = useCallback(() => {
@@ -740,16 +855,21 @@ export const App: React.FC = () => {
       updatedAt: now,
     };
 
-    setState((prev) => ({
-      ...prev,
-      settings: {
-        ...prev.settings,
-        defaultOceania: expansions.oceania,
-        defaultAmericas: expansions.americas,
-        defaultEndOfRoundType: expansions.endOfRoundType,
-      },
-      liveMatches: { ...prev.liveMatches, [matchId]: session },
-    }));
+    setState((prev) => {
+      const selfId = prev.localAccount?.profileId;
+      const currentVisible = prev.settings.myVisibleProfileIds ?? (selfId ? [selfId] : []);
+      return {
+        ...prev,
+        settings: {
+          ...prev.settings,
+          defaultOceania: expansions.oceania,
+          defaultAmericas: expansions.americas,
+          defaultEndOfRoundType: expansions.endOfRoundType,
+          myVisibleProfileIds: Array.from(new Set([...currentVisible, ...participantIds])),
+        },
+        liveMatches: { ...prev.liveMatches, [matchId]: session },
+      };
+    });
 
     void syncHandleRef.current?.publishLiveMatch(session);
     setShowNewMatchSetup(false);
@@ -963,22 +1083,35 @@ export const App: React.FC = () => {
 
   const handleCommitImport = ({
     newProfiles,
+    mappedProfileIds,
     matchesToSave,
     skippedDuplicatesCount,
+    omittedPlayersCount,
   }: {
     newProfiles: PlayerProfile[];
+    mappedProfileIds: string[];
     matchesToSave: MatchRecord[];
     skippedDuplicatesCount: number;
+    omittedPlayersCount: number;
   }) => {
     setState((prev) => {
       const nextProfiles = { ...prev.profiles };
       for (const p of newProfiles) nextProfiles[p.id] = p;
       const nextMatches = { ...prev.matches };
       for (const m of matchesToSave) nextMatches[m.id] = m;
+      const selfId = prev.localAccount?.profileId;
+      const currentVisible = prev.settings.myVisibleProfileIds ?? (selfId ? [selfId] : []);
+      const nextVisible = Array.from(
+        new Set([...currentVisible, ...mappedProfileIds, ...newProfiles.map((p) => p.id)])
+      );
       return {
         ...prev,
         profiles: nextProfiles,
         matches: nextMatches,
+        settings: {
+          ...prev.settings,
+          myVisibleProfileIds: nextVisible,
+        },
       };
     });
 
@@ -1010,18 +1143,27 @@ export const App: React.FC = () => {
 
     showToast(
       `Importadas ${matchesToSave.length} partida(s) y ${newProfiles.length} perfil(es) nuevo(s)` +
+        (omittedPlayersCount > 0 ? `, ${omittedPlayersCount} omitido(s)` : '') +
         (skippedDuplicatesCount > 0 ? ` (${skippedDuplicatesCount} duplicadas omitidas).` : '.')
     );
   };
 
   const handleCreateManualPlayer = (name: string, avatarId: string) => {
     const created = createUnclaimedProfile(name, avatarId);
-    setState((prev) => ({
-      ...prev,
-      profiles: { ...prev.profiles, [created.id]: created },
-    }));
+    setState((prev) => {
+      const selfId = prev.localAccount?.profileId;
+      const currentVisible = prev.settings.myVisibleProfileIds ?? (selfId ? [selfId] : []);
+      return {
+        ...prev,
+        profiles: { ...prev.profiles, [created.id]: created },
+        settings: {
+          ...prev.settings,
+          myVisibleProfileIds: Array.from(new Set([...currentVisible, created.id])),
+        },
+      };
+    });
     publishOrQueueProfile(created);
-    showToast(`Jugador «${created.displayName}» añadido a la base del grupo.`);
+    showToast(`Jugador «${created.displayName}» añadido a tus perfiles.`);
   };
 
   const handleUpdateAccountIdentity = (displayName: string, avatarId: string) => {
@@ -1049,7 +1191,10 @@ export const App: React.FC = () => {
   };
 
   const handleExportJsonBackup = () => {
-    const json = serializeJsonBackup(Object.values(state.profiles), Object.values(activeMatchesMap));
+    const json = serializeJsonBackup(
+      Object.values(activeProfilesMap),
+      Object.values(activeMatchesMap)
+    );
     const dateStamp = new Date().toISOString().slice(0, 10);
     triggerJsonDownload(`wingscore-online-backup-${dateStamp}.json`, json);
     showToast('Copia de seguridad .json exportada.');
@@ -1101,7 +1246,7 @@ export const App: React.FC = () => {
     return (
       <>
         <AuthAndClaimPanel
-          profiles={state.profiles}
+          profiles={activeProfilesMap}
           matches={activeMatchesMap}
           connectionMessage={connMsg}
           onRefreshGroup={(code) => {
@@ -1215,12 +1360,25 @@ export const App: React.FC = () => {
               currentProfileId={state.localAccount.profileId}
               isAdmin={state.localAccount.isAdmin}
               selectedPlayerIds={validSelectedPlayers.map((p) => p.id)}
-              hiddenProfileIds={state.settings.hiddenProfileIds}
+              myVisibleProfileIds={effectiveMyVisibleProfileIds}
               onToggleSelectPlayer={handleToggleSelectPlayer}
               onHideProfile={handleHideProfile}
-              onOpenSettings={() => setActiveTab('settings')}
               onStartSetup={handleOpenNewMatchSetup}
               onJoinLiveMatch={(id) => {
+                const live = state.liveMatches[id];
+                if (live) {
+                  setState((prev) => {
+                    const selfId = prev.localAccount?.profileId;
+                    const cur = prev.settings.myVisibleProfileIds ?? (selfId ? [selfId] : []);
+                    return {
+                      ...prev,
+                      settings: {
+                        ...prev.settings,
+                        myVisibleProfileIds: Array.from(new Set([...cur, ...live.participantIds])),
+                      },
+                    };
+                  });
+                }
                 setEditingSavedMatchId(null);
                 setActiveLiveMatchId(id);
               }}
@@ -1231,7 +1389,7 @@ export const App: React.FC = () => {
           ) : activeTab === 'history' ? (
             <MatchHistoryPanel
               matches={visibleMatchesList}
-              profiles={state.profiles}
+              profiles={activeProfilesMap}
               currentProfileId={state.localAccount.profileId}
               isAdmin={state.localAccount.isAdmin}
               onEditMatch={handleEditSavedMatch}
@@ -1240,15 +1398,17 @@ export const App: React.FC = () => {
           ) : activeTab === 'stats' ? (
             <StatsAndRankingsPanel
               matches={visibleMatchesList}
-              profiles={state.profiles}
-              hiddenProfileIds={state.settings.hiddenProfileIds}
+              profiles={activeProfilesMap}
+              myVisibleProfileIds={effectiveMyVisibleProfileIds}
             />
           ) : (
             <SettingsPanel
               account={state.localAccount}
               groupConfig={state.groupConfig}
               settings={state.settings}
-              profiles={state.profiles}
+              profiles={activeProfilesMap}
+              matches={activeMatchesMap}
+              myVisibleProfileIds={effectiveMyVisibleProfileIds}
               pendingSyncCount={state.pendingSyncQueue.length}
               connectionMessage={connMsg}
               onUpdateAccountIdentity={handleUpdateAccountIdentity}
@@ -1259,8 +1419,9 @@ export const App: React.FC = () => {
                 }))
               }
               onHideProfile={handleHideProfile}
-              onUnhideProfile={handleUnhideProfile}
-              onUnhideAllProfiles={handleUnhideAllProfiles}
+              onShowProfile={handleShowProfile}
+              onShowAllGroupProfiles={handleShowAllGroupProfiles}
+              onDeleteProfile={handleDeleteProfile}
               onOpenImport={() => setShowImportModal(true)}
               onExportJsonBackup={handleExportJsonBackup}
               onOpenAdmin={() => setShowAdminModal(true)}
@@ -1330,7 +1491,7 @@ export const App: React.FC = () => {
         {showImportModal && (
           <ImportBackupModal
             open={showImportModal}
-            existingProfiles={state.profiles}
+            existingProfiles={activeProfilesMap}
             existingMatches={activeMatchesMap}
             hostProfileId={state.localAccount.profileId}
             onShowImportTutorial={() => openTutorialManually('import')}
@@ -1343,7 +1504,7 @@ export const App: React.FC = () => {
           <AdminPanelModal
             open={showAdminModal}
             groupConfig={state.groupConfig}
-            profiles={state.profiles}
+            profiles={activeProfilesMap}
             matches={activeMatchesMap}
             onUpdateGroupConfig={(nextCfg) => {
               setState((prev) => ({ ...prev, groupConfig: nextCfg }));

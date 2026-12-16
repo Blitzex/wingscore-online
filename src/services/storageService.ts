@@ -6,7 +6,7 @@ import type { PersistedAppState } from '../types/wingscoreTypes';
 import { APP_INFO } from '../config/appInfo';
 
 export const STORAGE_KEY = 'wingscore_online_state_v1';
-export const CURRENT_STATE_SCHEMA_VERSION = 2;
+export const CURRENT_STATE_SCHEMA_VERSION = 3;
 
 /**
  * Creates a completely clean initial state with ZERO hardcoded test players, matches, or group codes.
@@ -37,6 +37,7 @@ export function createInitialAppState(): PersistedAppState {
       backendMode: 'relay',
       customBackendUrl: '',
       hiddenProfileIds: [],
+      myVisibleProfileIds: null,
       featureFlags: {
         showDeveloperCredits: APP_INFO.showDeveloperCredits,
         enableFriendsModePreview: false,
@@ -53,6 +54,8 @@ export function migratePersistedState(raw: Partial<PersistedAppState> | null | u
   const base = createInitialAppState();
   if (!raw || typeof raw !== 'object') return base;
 
+  const rawProfiles =
+    raw.profiles && typeof raw.profiles === 'object' ? raw.profiles : {};
   const localProfileId =
     raw.localAccount && raw.localAccount.profileId ? raw.localAccount.profileId : null;
   const rawHidden = Array.isArray(raw.settings?.hiddenProfileIds)
@@ -65,6 +68,39 @@ export function migratePersistedState(raw: Partial<PersistedAppState> | null | u
       )
     )
   );
+  const hiddenSet = new Set(hiddenProfileIds);
+
+  const rawMatches =
+    raw.matches && typeof raw.matches === 'object' ? raw.matches : {};
+
+  // Schema v3 migration: isolate each user's own circle into explicit opt-in myVisibleProfileIds
+  // (yourself + players from matches you hosted/imported or played directly with, minus any already hidden).
+  // Profiles imported by other group members with whom you haven't played stay cleanly in "Otros perfiles del grupo".
+  let myVisibleProfileIds: string[] | null = null;
+  if (Array.isArray(raw.settings?.myVisibleProfileIds)) {
+    const cleaned = raw.settings.myVisibleProfileIds.filter(
+      (id): id is string => typeof id === 'string' && id.trim().length > 0
+    );
+    if (localProfileId && !cleaned.includes(localProfileId)) {
+      cleaned.unshift(localProfileId);
+    }
+    myVisibleProfileIds = Array.from(new Set(cleaned));
+  } else if (localProfileId) {
+    const ownCircleIds = new Set<string>([localProfileId]);
+    for (const m of Object.values(rawMatches)) {
+      if (!m || m.deleted) continue;
+      const involvesSelf =
+        m.hostProfileId === localProfileId ||
+        m.participants.some((part) => part.playerId === localProfileId);
+      if (!involvesSelf) continue;
+      for (const part of m.participants) {
+        if (!hiddenSet.has(part.playerId) && !rawProfiles[part.playerId]?.deleted) {
+          ownCircleIds.add(part.playerId);
+        }
+      }
+    }
+    myVisibleProfileIds = Array.from(ownCircleIds);
+  }
 
   return {
     ...base,
@@ -77,7 +113,7 @@ export function migratePersistedState(raw: Partial<PersistedAppState> | null | u
       globalModeEnabled: raw.groupConfig?.globalModeEnabled ?? true,
       inviteCode: raw.groupConfig?.inviteCode?.trim() || base.groupConfig.inviteCode,
     },
-    profiles: raw.profiles && typeof raw.profiles === 'object' ? raw.profiles : {},
+    profiles: rawProfiles,
     matches: raw.matches && typeof raw.matches === 'object' ? raw.matches : {},
     liveMatches: raw.liveMatches && typeof raw.liveMatches === 'object' ? raw.liveMatches : {},
     friendProfileIds: Array.isArray(raw.friendProfileIds) ? raw.friendProfileIds : [],
@@ -89,6 +125,7 @@ export function migratePersistedState(raw: Partial<PersistedAppState> | null | u
       ...(raw.settings ?? {}),
       themeMode: raw.settings?.themeMode === 'light' ? 'light' : 'dark',
       hiddenProfileIds,
+      myVisibleProfileIds,
       featureFlags: {
         ...base.settings.featureFlags,
         ...(raw.settings?.featureFlags ?? {}),

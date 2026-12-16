@@ -34,8 +34,8 @@ export const SECTION_TUTORIALS: readonly SectionTutorialDef[] = [
   {
     sectionId: 'home',
     title: 'Inicio y Perfiles del Grupo',
-    subtitle: 'Selección de jugadores, cuentas vinculadas, perfiles ocultos y partidas en vivo',
-    version: '1.0.8',
+    subtitle: 'Tus perfiles visibles, cuentas vinculadas y partidas en vivo',
+    version: '1.0.9',
     steps: [
       {
         id: 'home-global-base',
@@ -57,10 +57,10 @@ export const SECTION_TUTORIALS: readonly SectionTutorialDef[] = [
       },
       {
         id: 'home-hide-profiles',
-        sinceVersion: '1.0.6',
-        title: 'Ocultar perfiles que no usas',
-        body: 'Si en el grupo global aparecen perfiles con los que no sueles jugar (tengan cuenta vinculada o no), pulsa «Ocultar» arriba de la cuadrícula y toca los que quieras esconder de tu lista.',
-        highlightTip: 'Es solo visual en tu móvil: no borra sus partidas ni oculta nada a los demás. Puedes desocultarlos en Ajustes → Perfiles ocultos.',
+        sinceVersion: '1.0.9',
+        title: 'Solo tus perfiles visibles en Inicio',
+        body: 'En Inicio solo aparecen tus propios perfiles (los que importes, añadas o con los que juegues). Puedes ocultar cualquiera con «Ocultar» si no lo quieres en primer plano; los perfiles añadidos por otras personas del grupo quedan aparte en Ajustes → Otros perfiles del grupo por si algún día quieres mostrar alguno.',
+        highlightTip: 'Es solo visual en tu móvil: no borra ninguna partida ni afecta a lo que ven los demás.',
       },
       {
         id: 'home-share-app',
@@ -74,7 +74,7 @@ export const SECTION_TUTORIALS: readonly SectionTutorialDef[] = [
     sectionId: 'import',
     title: 'Cómo importar tu historial desde WingScore',
     subtitle: 'Guía paso a paso para archivos .db y respaldos .json',
-    version: '1.0.6',
+    version: '1.0.9',
     steps: [
       {
         id: 'import-android-export',
@@ -94,15 +94,15 @@ export const SECTION_TUTORIALS: readonly SectionTutorialDef[] = [
       },
       {
         id: 'import-player-mapping',
-        sinceVersion: '1.0.0',
-        title: 'Paso 2: Mapeo jugador por jugador',
-        body: 'Al abrir el archivo, la app te preguntará uno por uno por cada jugador encontrado para fusionarlo con un perfil existente o crear uno nuevo sin duplicados. Si fusionas con un jugador que ya tiene cuenta, sus partidas nuevas se sincronizarán automáticamente con él.',
+        sinceVersion: '1.0.9',
+        title: 'Paso 2: Mapeo 1 a 1 u omitir jugadores',
+        body: 'Al abrir el archivo, tu propia cuenta aparece fijada la primera para evitar duplicados. Puedes fusionar cada jugador con un perfil existente, crear uno nuevo o pulsar «Omitir» para no crear ese perfil conservando intactos los resultados del resto de jugadores.',
       },
       {
         id: 'import-duplicate-check',
-        sinceVersion: '1.0.0',
-        title: 'Paso 3: Revisión de partidas duplicadas',
-        body: 'Si alguna partida coincide exactamente con otra ya guardada (fecha, jugadores, expansiones y puntuaciones), podrás compararlas y elegir si omitirla o guardarla aparte.',
+        sinceVersion: '1.0.9',
+        title: 'Paso 3: Detección exacta de duplicados',
+        body: 'Si una partida coincide al 100 % en expansiones y en cada apartado de puntuación de sus participantes (aunque la hora o duración difieran entre móviles), se detecta como duplicada para que elijas omitirla o guardarla aparte.',
       },
     ],
   },
@@ -162,7 +162,7 @@ export const SECTION_TUTORIALS: readonly SectionTutorialDef[] = [
     sectionId: 'stats',
     title: 'Clasificaciones y Estadísticas',
     subtitle: 'Agrupación por combinación exacta de expansiones y cara a cara',
-    version: '1.0.6',
+    version: '1.0.9',
     steps: [
       {
         id: 'stats-expansion-groups',
@@ -178,17 +178,17 @@ export const SECTION_TUTORIALS: readonly SectionTutorialDef[] = [
       },
       {
         id: 'stats-hidden-profiles',
-        sinceVersion: '1.0.6',
-        title: 'Perfiles ocultos fuera del ranking',
-        body: 'Los perfiles que hayas ocultado no aparecen por defecto en tus clasificaciones ni selectores de estadísticas. Si alguna vez quieres consultarlos puntualmente, pulsa el botón «Ocultos» arriba.',
+        sinceVersion: '1.0.9',
+        title: 'Tus perfiles en el ranking y resto del grupo aparte',
+        body: 'En Clasificaciones aparecen por defecto solo tus perfiles visibles. Si alguna vez quieres ver también los de otras personas del grupo, pulsa el botón «Otros» arriba.',
       },
     ],
   },
   {
     sectionId: 'settings',
     title: 'Ajustes, Respaldo y Administración',
-    subtitle: 'Temas, perfiles ocultos, copia JSON, actualizaciones y herramientas de grupo',
-    version: '1.0.6',
+    subtitle: 'Temas, otros perfiles del grupo, borrado seguro, copia JSON y actualizaciones',
+    version: '1.0.9',
     steps: [
       {
         id: 'settings-themes-backup',
@@ -212,9 +212,9 @@ export const SECTION_TUTORIALS: readonly SectionTutorialDef[] = [
       },
       {
         id: 'settings-hidden-profiles',
-        sinceVersion: '1.0.6',
-        title: 'Sección de Perfiles ocultos',
-        body: 'Aquí puedes ver todos los perfiles que has ocultado, volver a mostrar uno concreto con «Mostrar» (o «Mostrar todos») y también ocultar perfiles del grupo directamente desde Ajustes.',
+        sinceVersion: '1.0.9',
+        title: 'Otros perfiles del grupo y borrado irreversible',
+        body: 'En «Otros perfiles del grupo» ves aparte los perfiles importados por otras personas o los que hayas ocultado, y puedes pulsar «Mostrar» para añadir alguno a tu Inicio. También puedes borrar permanentemente perfiles sin cuenta (o tu propia cuenta en Editar perfil) con aviso irreversible sin perder los resultados ni puntos del resto de jugadores.',
       },
     ],
   },

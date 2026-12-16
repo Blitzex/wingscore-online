@@ -36,7 +36,7 @@ import type {
 interface StatsAndRankingsPanelProps {
   matches: MatchRecord[];
   profiles: Record<string, PlayerProfile>;
-  hiddenProfileIds?: string[];
+  myVisibleProfileIds?: string[];
 }
 
 const CAT_ICON: Record<ScoreCategoryKey, WingScoreIconKey> = {
@@ -54,18 +54,21 @@ const CAT_ICON: Record<ScoreCategoryKey, WingScoreIconKey> = {
 export const StatsAndRankingsPanel: React.FC<StatsAndRankingsPanelProps> = ({
   matches,
   profiles,
-  hiddenProfileIds = [],
+  myVisibleProfileIds,
 }) => {
   const [tab, setTab] = useState<'ranking' | 'categories' | 'positions' | 'h2h'>('ranking');
   const [filter, setFilter] = useState<StatisticsFilter>(DEFAULT_STATISTICS_FILTER);
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
-  const [includeHidden, setIncludeHidden] = useState(false);
+  const [includeOthers, setIncludeOthers] = useState(false);
   const [selectedCategoryPlayer, setSelectedCategoryPlayer] = useState<string>('ALL');
   const [positionsMode, setPositionsMode] = useState<'absolute' | 'percent'>('absolute');
   const [h2hA, setH2hA] = useState<string>('');
   const [h2hB, setH2hB] = useState<string>('');
 
-  const hiddenSet = useMemo(() => new Set(hiddenProfileIds), [hiddenProfileIds]);
+  const visibleSet = useMemo(
+    () => (myVisibleProfileIds ? new Set(myVisibleProfileIds) : null),
+    [myVisibleProfileIds]
+  );
 
   const combinationSummaries = useMemo(
     () => computeExpansionCombinationSummaries(matches),
@@ -78,29 +81,34 @@ export const StatsAndRankingsPanel: React.FC<StatsAndRankingsPanelProps> = ({
   );
 
   const fullLeaderboard = useMemo(
-    () => computePlayerLeaderboard(filteredMatches, profiles),
+    () =>
+      computePlayerLeaderboard(filteredMatches, profiles).filter(
+        (e) => !profiles[e.profileId]?.deleted
+      ),
     [filteredMatches, profiles]
   );
 
-  const hiddenInLeaderboardCount = useMemo(
-    () => fullLeaderboard.filter((e) => hiddenSet.has(e.profileId)).length,
-    [fullLeaderboard, hiddenSet]
+  const otherProfilesInLeaderboardCount = useMemo(
+    () =>
+      visibleSet ? fullLeaderboard.filter((e) => !visibleSet.has(e.profileId)).length : 0,
+    [fullLeaderboard, visibleSet]
   );
 
   const leaderboard = useMemo(
     () =>
-      includeHidden
+      includeOthers || !visibleSet
         ? fullLeaderboard
-        : fullLeaderboard.filter((e) => !hiddenSet.has(e.profileId)),
-    [fullLeaderboard, includeHidden, hiddenSet]
+        : fullLeaderboard.filter((e) => visibleSet.has(e.profileId)),
+    [fullLeaderboard, includeOthers, visibleSet]
   );
 
   const categoryScores = useMemo(() => {
     const all = filteredMatches.flatMap((m) => m.participants);
-    const visibleOnly = includeHidden ? all : all.filter((p) => !hiddenSet.has(p.playerId));
+    const visibleOnly =
+      includeOthers || !visibleSet ? all : all.filter((p) => visibleSet.has(p.playerId));
     if (selectedCategoryPlayer === 'ALL') return visibleOnly;
     return all.filter((p) => p.playerId === selectedCategoryPlayer);
-  }, [filteredMatches, selectedCategoryPlayer, includeHidden, hiddenSet]);
+  }, [filteredMatches, selectedCategoryPlayer, includeOthers, visibleSet]);
 
   const categoryBreakdown = useMemo(
     () => computeCategoryBreakdown(categoryScores),
@@ -163,17 +171,17 @@ export const StatsAndRankingsPanel: React.FC<StatsAndRankingsPanelProps> = ({
             {filteredMatches.length === 1 ? 'partida' : 'partidas'})
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            {hiddenInLeaderboardCount > 0 && (
+            {otherProfilesInLeaderboardCount > 0 && (
               <button
                 type="button"
-                onClick={() => setIncludeHidden((v) => !v)}
+                onClick={() => setIncludeOthers((v) => !v)}
                 className={`px-2 py-1 rounded-lg text-[10px] font-extrabold border inline-flex items-center gap-1 ${
-                  includeHidden ? 'ws-btn-primary' : 'ws-btn-secondary'
+                  includeOthers ? 'ws-btn-primary' : 'ws-btn-secondary'
                 }`}
-                title="Mostrar u ocultar perfiles ocultos en las estadísticas"
+                title="Mostrar u ocultar otros perfiles del grupo en las estadísticas"
               >
-                {includeHidden ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
-                Ocultos ({hiddenInLeaderboardCount})
+                {includeOthers ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+                Otros ({otherProfilesInLeaderboardCount})
               </button>
             )}
             <button

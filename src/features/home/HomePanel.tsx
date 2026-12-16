@@ -23,10 +23,9 @@ interface HomePanelProps {
   currentProfileId: string;
   isAdmin?: boolean;
   selectedPlayerIds: string[];
-  hiddenProfileIds: string[];
+  myVisibleProfileIds: string[];
   onToggleSelectPlayer: (profileId: string) => void;
   onHideProfile: (profileId: string) => void;
-  onOpenSettings: () => void;
   onStartSetup: () => void;
   onJoinLiveMatch: (matchId: string) => void;
   onCancelLiveMatch: (matchId: string) => void;
@@ -41,10 +40,9 @@ export const HomePanel: React.FC<HomePanelProps> = ({
   currentProfileId,
   isAdmin = false,
   selectedPlayerIds,
-  hiddenProfileIds,
+  myVisibleProfileIds,
   onToggleSelectPlayer,
   onHideProfile,
-  onOpenSettings,
   onStartSetup,
   onJoinLiveMatch,
   onCancelLiveMatch,
@@ -57,10 +55,11 @@ export const HomePanel: React.FC<HomePanelProps> = ({
   const [newPlayerName, setNewPlayerName] = useState('');
   const [newPlayerAvatar, setNewPlayerAvatar] = useState(DEFAULT_BIRD_AVATAR_ID);
 
-  const hiddenSet = useMemo(
-    () => new Set(hiddenProfileIds.filter((id) => id !== currentProfileId)),
-    [hiddenProfileIds, currentProfileId]
-  );
+  const visibleSet = useMemo(() => {
+    const s = new Set(myVisibleProfileIds);
+    if (currentProfileId) s.add(currentProfileId);
+    return s;
+  }, [myVisibleProfileIds, currentProfileId]);
 
   const sortedProfiles = useMemo(() => {
     const matchCount = new Map<string, number>();
@@ -70,7 +69,7 @@ export const HomePanel: React.FC<HomePanelProps> = ({
       }
     }
     return Object.values(profiles)
-      .filter((p) => !hiddenSet.has(p.id))
+      .filter((p) => !p.deleted && visibleSet.has(p.id))
       .sort((a, b) => {
         if (a.id === currentProfileId) return -1;
         if (b.id === currentProfileId) return 1;
@@ -78,12 +77,7 @@ export const HomePanel: React.FC<HomePanelProps> = ({
         if (diff !== 0) return diff;
         return a.displayName.localeCompare(b.displayName, 'es');
       });
-  }, [profiles, matches, currentProfileId, hiddenSet]);
-
-  const hiddenCount = useMemo(
-    () => Object.keys(profiles).filter((id) => hiddenSet.has(id)).length,
-    [profiles, hiddenSet]
-  );
+  }, [profiles, matches, currentProfileId, visibleSet]);
 
   const activeLiveSessions = useMemo(
     () =>
@@ -224,7 +218,7 @@ export const HomePanel: React.FC<HomePanelProps> = ({
       {/* Cuadrícula de jugadores (3 columnas estilo WingScore modernizado) */}
       <div className="flex items-center justify-between gap-2 px-1">
         <span className="text-xs font-black uppercase tracking-wider text-[var(--ws-text-muted)]">
-          Jugadores visibles ({sortedProfiles.length})
+          Mis perfiles ({sortedProfiles.length})
         </span>
         <div className="flex items-center gap-1.5 shrink-0">
           {sortedProfiles.length > 1 && (
@@ -338,22 +332,6 @@ export const HomePanel: React.FC<HomePanelProps> = ({
           );
         })}
       </div>
-
-      {hiddenCount > 0 && (
-        <button
-          type="button"
-          onClick={onOpenSettings}
-          className="w-full py-2.5 px-3.5 rounded-2xl ws-card-elevated text-xs font-bold text-[var(--ws-text-muted)] flex items-center justify-between hover:border-[var(--ws-primary)] transition"
-        >
-          <span className="inline-flex items-center gap-2">
-            <EyeOff className="w-3.5 h-3.5 text-[var(--ws-primary)]" />
-            {hiddenCount} {hiddenCount === 1 ? 'perfil oculto' : 'perfiles ocultos'}
-          </span>
-          <span className="text-[11px] font-extrabold text-[var(--ws-primary)]">
-            Gestionar en Ajustes
-          </span>
-        </button>
-      )}
 
       {/* Modal confirmación borrar partida en curso */}
       {confirmCancelSession && (

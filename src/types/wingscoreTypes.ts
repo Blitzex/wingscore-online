@@ -47,6 +47,9 @@ export interface PlayerProfile {
   mergedFromIds?: string[];
   createdAt: number;
   updatedAt: number;
+  /** Synced deletion tombstone so relays and remote seed never resurrect a deleted profile. */
+  deleted?: boolean;
+  deletedAt?: number;
 }
 
 /**
@@ -190,8 +193,14 @@ export interface AppSettings {
   updateSourceUrl: string;
   backendMode: BackendMode;
   customBackendUrl: string;
-  /** Local per-user list of profile IDs hidden from Home/Stats (never deletes or hides them for other users). */
+  /** Legacy hidden profile IDs (kept for backward-compatible migration into myVisibleProfileIds). */
   hiddenProfileIds: string[];
+  /**
+   * Local per-user opt-in list of profiles visible in Inicio & default Rankings.
+   * null = uninitialized (migrated cleanly on upgrade); string[] = explicit visible list.
+   * Any other active group profile stays cleanly in "Otros perfiles del grupo".
+   */
+  myVisibleProfileIds: string[] | null;
   featureFlags: {
     showDeveloperCredits: boolean;
     enableFriendsModePreview: boolean;

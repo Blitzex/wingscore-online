@@ -139,10 +139,44 @@ function compareTwoMatches(
 }
 
 /**
+ * Checks whether all shared participants (at least 2, or 1 in a 1-player solo game)
+ * have 100% identical scores across every scoring category AND identical expansions & table size,
+ * ignoring start hour, duration, or midnight date skew (common when two phones record the same game).
+ */
+function hasExactSubsetOrFullScoreMatch(existing: MatchRecord, imported: MatchRecord): boolean {
+  if (existing.numberOfPlayers !== imported.numberOfPlayers) return false;
+  if (
+    existing.expansions.oceania !== imported.expansions.oceania ||
+    existing.expansions.americas !== imported.expansions.americas ||
+    existing.expansions.duetMode !== imported.expansions.duetMode ||
+    existing.expansions.flockMode !== imported.expansions.flockMode
+  ) {
+    return false;
+  }
+
+  const existingMap = new Map(existing.participants.map((p) => [p.playerId, p]));
+  const importedMap = new Map(imported.participants.map((p) => [p.playerId, p]));
+  const smaller = existingMap.size <= importedMap.size ? existingMap : importedMap;
+  const larger = existingMap.size <= importedMap.size ? importedMap : existingMap;
+
+  if (smaller.size === 0) return false;
+  // For multi-player tables, require at least 2 matching players if one record is a partial backup
+  if (existing.numberOfPlayers > 1 && smaller.size < 2) return false;
+
+  for (const [pid, pSmall] of smaller.entries()) {
+    const pLarge = larger.get(pid);
+    if (!pLarge) return false;
+    if (compareParticipantScores(pSmall, pLarge, pid).length > 0) return false;
+  }
+  return true;
+}
+
+/**
  * Intelligent duplicate match detector (supports 1 to 7 players).
  * Compares each imported match (with resolved player IDs after 1-to-1 mapping)
- * against all existing matches in the global database:
- * - Exact match on calendar date + resolved participants + expansions + detailed scores => 'exact_duplicate'
+ * against all active existing matches in the global database:
+ * - 100% identical expansions + detailed scores across all categories for every participant
+ *   (ignoring start hour, duration, or midnight date skew; also catches partial-backup subsets) => 'exact_duplicate'
  *   (NEVER auto-duplicates; surfaces comparison screen so user decides to skip/merge or save separately).
  * - Same exact timestamp (minute precision) & same resolved participants but different scores/expansions =>
  *   'similar_with_differences' (treated as distinct while pointing out exact field differences).
@@ -153,20 +187,27 @@ export function analyzeImportedMatchDuplicates(
   existingMatches: MatchRecord[],
   resolvePlayerName: (id: string) => string
 ): DuplicateMatchAnalysisItem[] {
+  const activeExisting = existingMatches.filter((ex) => !ex.deleted);
+
   return importedMatches.map((imported) => {
     const impDate = extractDateKey(imported.startedAt);
     const impMinute = extractMinuteKey(imported.startedAt);
     const impSig = getParticipantSignature(imported);
 
-    // Candidate matches on the same date with the exact same resolved participant set
-    const sameDayCandidates = existingMatches.filter(
-      (ex) => extractDateKey(ex.startedAt) === impDate && getParticipantSignature(ex) === impSig
-    );
-
-    // 1. Check for an exact match across ALL scoring fields & expansions
-    for (const candidate of sameDayCandidates) {
-      const diffs = compareTwoMatches(candidate, imported, resolvePlayerName);
-      if (diffs.length === 0) {
+    // 1. Check for a 100% exact score & expansion match across ANY hour/duration/date
+    // (covers both exact participant sets and partial backups with >=2 shared identical players)
+    for (const candidate of activeExisting) {
+      if (getParticipantSignature(candidate) === impSig) {
+        const diffs = compareTwoMatches(candidate, imported, resolvePlayerName);
+        if (diffs.length === 0) {
+          return {
+            importedMatch: imported,
+            kind: 'exact_duplicate',
+            matchedExistingMatch: candidate,
+            differences: [],
+          };
+        }
+      } else if (hasExactSubsetOrFullScoreMatch(candidate, imported)) {
         return {
           importedMatch: imported,
           kind: 'exact_duplicate',
@@ -177,6 +218,9 @@ export function analyzeImportedMatchDuplicates(
     }
 
     // 2. Check if there is a same-minute/same-participants candidate with differing fields
+    const sameDayCandidates = activeExisting.filter(
+      (ex) => extractDateKey(ex.startedAt) === impDate && getParticipantSignature(ex) === impSig
+    );
     const sameMinuteCandidate = sameDayCandidates.find(
       (ex) => extractMinuteKey(ex.startedAt) === impMinute
     );

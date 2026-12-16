@@ -4,6 +4,11 @@ Aplicación móvil Android (Capacitor + React + TypeScript + Java) y PWA instala
 
 ## Novedades
 
+### v1.0.9 (Separación automática de perfiles, borrado seguro de usuarios y duplicados por puntuación exacta)
+- **Separación por usuario (`schemaVersion: 3`):** Inicio y Clasificaciones muestran solo tus propios perfiles visibles (los que importas, añades o juegas con ellos); los perfiles subidos por otras personas del grupo quedan aparte en **Ajustes → Otros perfiles del grupo** (sin ensuciar Inicio).
+- **Borrado seguro de usuarios:** permite borrar perfiles sin cuenta o tu propia cuenta desde Ajustes con aviso de seguridad irreversible y *tombstone* sincronizado, conservando intactos los resultados y puntos del resto de jugadores.
+- **Importación y duplicados exactos:** fija tu propia cuenta en primer lugar al mapear (detectando también coincidencia previa al reclamar), añade la opción *Omitir jugador* conservando el resto y detecta duplicados comparando el 100 % de las puntuaciones por categoría aunque difiera la hora, duración o fecha de registro.
+
 ### v1.0.8 (Botón compartir app, auto-selección de perfil y modal fresco)
 - **Compartir app en cabecera:** sustituido el botón superior derecho por el acceso directo para compartir los enlaces oficiales de Android e iPhone (con copia rápida y casilla opcional para incluir el código del grupo).
 - **Inicio y Nueva partida:** tu perfil se preselecciona automáticamente en cada arranque de la app, pulsar *Nueva partida* con 0 jugadores muestra un aviso claro y el modal se monta fresco en cada apertura.

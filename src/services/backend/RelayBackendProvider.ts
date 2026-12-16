@@ -426,13 +426,20 @@ export const relayBackendProvider: WingScoreBackendProvider = {
 
 /**
  * Deterministic state merge helpers for incoming remote sync events.
- * Preserves claimed 1-to-1 locks unless overridden by a newer admin update.
+ * Preserves claimed 1-to-1 locks and deletion tombstones unless overridden by a strictly newer update.
  */
 export function mergeIncomingProfile(
   existing: PlayerProfile | undefined,
   incoming: PlayerProfile
 ): PlayerProfile {
   if (!existing) return incoming;
+  // Deletion tombstones always beat older snapshots (prevents relays/seed from resurrecting deleted profiles)
+  if (existing.deleted && !incoming.deleted) {
+    return incoming.updatedAt > existing.updatedAt ? incoming : existing;
+  }
+  if (incoming.deleted && !existing.deleted) {
+    return incoming.updatedAt >= existing.updatedAt ? incoming : existing;
+  }
   // Newer updatedAt always wins, except an unclaimed stale snapshot cannot overwrite a claimed profile
   if (existing.status === 'claimed' && incoming.status === 'unclaimed') {
     return incoming.updatedAt > existing.updatedAt ? incoming : existing;

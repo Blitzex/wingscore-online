@@ -27,7 +27,7 @@ describe('WingScore Online — UI & End-to-End Flows', () => {
     expect(initial.groupConfig.globalModeEnabled).toBe(true);
   });
 
-  it('migrates partial legacy persisted state cleanly without data loss and strips self from hiddenProfileIds', () => {
+  it('migrates partial legacy persisted state cleanly without data loss, strips self from hiddenProfileIds, and isolates unrelated group profiles', () => {
     const migrated = migratePersistedState({
       localAccount: {
         profileId: 'self-1',
@@ -38,14 +38,98 @@ describe('WingScore Online — UI & End-to-End Flows', () => {
         isAdmin: false,
         createdAt: 100,
       },
+      profiles: {
+        'self-1': {
+          id: 'self-1',
+          displayName: 'Cuenta Propia',
+          normalizedName: 'cuenta propia',
+          avatarId: 'PLAYER_IMAGE_0',
+          status: 'claimed',
+          createdAt: 1,
+          updatedAt: 1,
+        },
+        'friend-1': {
+          id: 'friend-1',
+          displayName: 'Compañero Directo',
+          normalizedName: 'companero directo',
+          avatarId: 'PLAYER_IMAGE_1',
+          status: 'unclaimed',
+          createdAt: 1,
+          updatedAt: 1,
+        },
+        'stranger-1': {
+          id: 'stranger-1',
+          displayName: 'Otro Grupo',
+          normalizedName: 'otro grupo',
+          avatarId: 'PLAYER_IMAGE_2',
+          status: 'unclaimed',
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      },
+      matches: {
+        m1: {
+          id: 'm1',
+          numberOfPlayers: 2,
+          startedAt: '2026-01-01T12:00:00',
+          durationMinutes: 40,
+          expansions: {
+            oceania: true,
+            americas: false,
+            duetMode: false,
+            flockMode: false,
+            endOfRoundType: 'MAJORITY_OF_TARGETED_ITEM',
+          },
+          participants: [
+            {
+              playerId: 'self-1',
+              feathers: 40,
+              bonusCards: 5,
+              roundGoals: 10,
+              eggs: 5,
+              foodOnCards: 2,
+              tuckedCards: 3,
+              nectar: 5,
+              hummingbirds: null,
+              duetTokens: null,
+              tieBreaker: 1,
+              total: 70,
+              placement: 1,
+            },
+            {
+              playerId: 'friend-1',
+              feathers: 35,
+              bonusCards: 5,
+              roundGoals: 5,
+              eggs: 5,
+              foodOnCards: 2,
+              tuckedCards: 3,
+              nectar: 2,
+              hummingbirds: null,
+              duetTokens: null,
+              tieBreaker: 0,
+              total: 57,
+              placement: 2,
+            },
+          ],
+          hostProfileId: 'self-1',
+          tieBreakerUsed: false,
+          source: 'live',
+          revision: 1,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      },
       settings: {
         themeMode: 'light',
         hiddenProfileIds: ['self-1', 'other-1', 'other-1', ''],
       } as never,
     });
-    expect(migrated.schemaVersion).toBe(2);
+    expect(migrated.schemaVersion).toBe(3);
     expect(migrated.settings.themeMode).toBe('light');
     expect(migrated.settings.hiddenProfileIds).toEqual(['other-1']);
+    expect(migrated.settings.myVisibleProfileIds).toEqual(['self-1', 'friend-1']);
+    expect(migrated.settings.myVisibleProfileIds).not.toContain('stranger-1');
     expect(migrated.groupConfig.globalModeEnabled).toBe(true);
   });
 
@@ -185,23 +269,22 @@ describe('WingScore Online — UI & End-to-End Flows', () => {
       expect(window.localStorage.getItem(STORAGE_KEY)).toBeTruthy();
     });
 
-    // Hide "Invitado Dos" from Inicio and restore it from Settings -> Perfiles ocultos
+    // Hide "Invitado Dos" from Inicio -> disappears cleanly from Inicio without extra clutter banner, then restore from Ajustes
     fireEvent.click(screen.getByRole('button', { name: /^Inicio$/i }));
     fireEvent.click(await screen.findByRole('button', { name: /^Ocultar$/i }));
     fireEvent.click(await screen.findByRole('button', { name: /Invitado Dos/i }));
 
-    // Invitado Dos should disappear from Inicio grid and hidden counter shortcut should appear
     await waitFor(() => {
-      expect(screen.getByText(/1 perfil oculto/i)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Invitado Dos/i })).not.toBeInTheDocument();
     });
 
-    // Open Settings via the hidden shortcut button and unhide Invitado Dos
-    fireEvent.click(screen.getByRole('button', { name: /1 perfil oculto/i }));
-    expect(await screen.findByText(/Perfiles ocultos \(1\)/i)).toBeInTheDocument();
+    // Open Ajustes -> Otros perfiles del grupo (1) and restore Invitado Dos
+    fireEvent.click(screen.getByRole('button', { name: /^Ajustes$/i }));
+    expect(await screen.findByText(/Otros perfiles del grupo \(1\)/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^Mostrar$/i }));
 
     await waitFor(() => {
-      expect(screen.getByText(/Perfiles ocultos \(0\)/i)).toBeInTheDocument();
+      expect(screen.getByText(/Otros perfiles del grupo \(0\)/i)).toBeInTheDocument();
     });
 
     // Return to Inicio and confirm Invitado Dos is visible again

@@ -227,7 +227,14 @@ export function adminMergeProfiles(
   }
 
   const nextProfiles: Record<string, PlayerProfile> = { ...profiles };
-  delete nextProfiles[sourceProfileId];
+  nextProfiles[sourceProfileId] = {
+    ...source,
+    status: 'unclaimed',
+    ownerPublicKey: undefined,
+    deleted: true,
+    deletedAt: now,
+    updatedAt: now,
+  };
   nextProfiles[targetProfileId] = {
     ...target,
     mergedFromIds: Array.from(new Set([...(target.mergedFromIds ?? []), sourceProfileId, ...(source.mergedFromIds ?? [])])),
@@ -279,23 +286,110 @@ export function adminReassignMatchesForPlayer(
 }
 
 /**
+ * Permanently deletes a player profile (synced tombstone) while preserving 100% of
+ * match history and scores for every other participant (identical to WingScore native deletion).
+ * Only marks a match deleted if removing this player leaves 0 remaining participants.
+ */
+export function deleteProfilePreservingMatchResults(
+  profiles: Record<string, PlayerProfile>,
+  matches: Record<string, MatchRecord>,
+  profileId: string,
+  now = Date.now()
+):
+  | {
+      ok: true;
+      profiles: Record<string, PlayerProfile>;
+      matches: Record<string, MatchRecord>;
+      deletedProfile: PlayerProfile;
+      updatedMatches: MatchRecord[];
+      affectedMatchesCount: number;
+    }
+  | { ok: false; error: string } {
+  const target = profiles[profileId];
+  if (!target || target.deleted) {
+    return { ok: false, error: 'El perfil seleccionado ya no existe.' };
+  }
+
+  const deletedProfile: PlayerProfile = {
+    ...target,
+    status: 'unclaimed',
+    ownerPublicKey: undefined,
+    deleted: true,
+    deletedAt: now,
+    updatedAt: now,
+  };
+
+  const nextProfiles: Record<string, PlayerProfile> = {
+    ...profiles,
+    [profileId]: deletedProfile,
+  };
+
+  const nextMatches: Record<string, MatchRecord> = { ...matches };
+  const updatedMatches: MatchRecord[] = [];
+  let affectedMatchesCount = 0;
+
+  for (const [mid, m] of Object.entries(matches)) {
+    if (m.deleted) continue;
+    const hasPlayer = m.participants.some((p) => p.playerId === profileId);
+    if (!hasPlayer) continue;
+
+    const remaining = m.participants.filter((p) => p.playerId !== profileId);
+    let nextMatch: MatchRecord;
+    if (remaining.length === 0) {
+      nextMatch = {
+        ...m,
+        participants: [],
+        deleted: true,
+        deletedAt: now,
+        revision: m.revision + 1,
+        updatedAt: now,
+      };
+    } else {
+      nextMatch = {
+        ...m,
+        participants: remaining,
+        hostProfileId: m.hostProfileId === profileId ? remaining[0].playerId : m.hostProfileId,
+        revision: m.revision + 1,
+        updatedAt: now,
+      };
+    }
+    nextMatches[mid] = nextMatch;
+    updatedMatches.push(nextMatch);
+    affectedMatchesCount++;
+  }
+
+  return {
+    ok: true,
+    profiles: nextProfiles,
+    matches: nextMatches,
+    deletedProfile,
+    updatedMatches,
+    affectedMatchesCount,
+  };
+}
+
+/**
  * Player mapping choice for each source player found in an imported .db or .json bundle.
  * Every player in the bundle MUST have an explicit decision before proceeding.
  */
 export type ImportPlayerMappingChoice =
   | { action: 'merge'; targetProfileId: string }
-  | { action: 'create_new'; customName?: string; avatarId?: string };
+  | { action: 'create_new'; customName?: string; avatarId?: string }
+  | { action: 'omit' };
 
 export interface ResolvedImportResult {
   newProfiles: PlayerProfile[];
   resolvedMatches: MatchRecord[];
   sourceToGlobalProfileId: Record<string, string>;
+  /** All global profile IDs referenced by this import (merged + newly created, excluding omitted). */
+  mappedGlobalProfileIds: string[];
+  omittedCount: number;
 }
 
 /**
  * Validates that EVERY player in the imported bundle has an explicit mapping choice,
- * builds any newly created 'unclaimed' profiles, and rewrites all imported match records
- * with resolved global profile IDs ready for duplicate detection.
+ * builds any newly created 'unclaimed' profiles, omits excluded players while preserving
+ * other participants' scores, and rewrites all imported match records ready for duplicate detection.
  */
 export function resolveImportedBundleWithMapping(
   bundle: ImportedDatasetBundle,
@@ -312,7 +406,10 @@ export function resolveImportedBundleWithMapping(
         error: `Falta elegir el destino para el jugador «${rawPlayer.name}».`,
       };
     }
-    if (choice.action === 'merge' && !existingProfiles[choice.targetProfileId]) {
+    if (
+      choice.action === 'merge' &&
+      (!existingProfiles[choice.targetProfileId] || existingProfiles[choice.targetProfileId].deleted)
+    ) {
       return {
         ok: false,
         error: `El perfil destino elegido para «${rawPlayer.name}» ya no existe.`,
@@ -322,11 +419,16 @@ export function resolveImportedBundleWithMapping(
 
   const newProfiles: PlayerProfile[] = [];
   const sourceToGlobalProfileId: Record<string, string> = {};
+  const mappedGlobalProfileIdSet = new Set<string>();
+  const omittedSourceIds = new Set<string>();
 
   for (const rawPlayer of bundle.players) {
     const choice = mapping[rawPlayer.sourceId];
-    if (choice.action === 'merge') {
+    if (choice.action === 'omit') {
+      omittedSourceIds.add(rawPlayer.sourceId);
+    } else if (choice.action === 'merge') {
       sourceToGlobalProfileId[rawPlayer.sourceId] = choice.targetProfileId;
+      mappedGlobalProfileIdSet.add(choice.targetProfileId);
     } else {
       const created = createUnclaimedProfile(
         choice.customName?.trim() || rawPlayer.name,
@@ -335,16 +437,23 @@ export function resolveImportedBundleWithMapping(
       );
       newProfiles.push(created);
       sourceToGlobalProfileId[rawPlayer.sourceId] = created.id;
+      mappedGlobalProfileIdSet.add(created.id);
     }
   }
 
-  const resolvedMatches: MatchRecord[] = bundle.matches.map((rawMatch, idx) => {
-    const mappedParticipants = rawMatch.participants.map((p) => ({
-      ...p,
-      playerId: sourceToGlobalProfileId[p.playerId] ?? p.playerId,
-    }));
+  const resolvedMatches: MatchRecord[] = [];
+  for (let idx = 0; idx < bundle.matches.length; idx++) {
+    const rawMatch = bundle.matches[idx];
+    const mappedParticipants = rawMatch.participants
+      .filter((p) => !omittedSourceIds.has(p.playerId))
+      .map((p) => ({
+        ...p,
+        playerId: sourceToGlobalProfileId[p.playerId] ?? p.playerId,
+      }));
 
-    return {
+    if (mappedParticipants.length === 0) continue;
+
+    resolvedMatches.push({
       id: generateStableId(`match-imp-${idx}`),
       numberOfPlayers: rawMatch.numberOfPlayers,
       startedAt: rawMatch.startedAt,
@@ -357,8 +466,8 @@ export function resolveImportedBundleWithMapping(
       revision: 1,
       createdAt: now,
       updatedAt: now,
-    };
-  });
+    });
+  }
 
   return {
     ok: true,
@@ -366,6 +475,8 @@ export function resolveImportedBundleWithMapping(
       newProfiles,
       resolvedMatches,
       sourceToGlobalProfileId,
+      mappedGlobalProfileIds: Array.from(mappedGlobalProfileIdSet),
+      omittedCount: omittedSourceIds.size,
     },
   };
 }
