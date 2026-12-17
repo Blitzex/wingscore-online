@@ -585,4 +585,181 @@ describe('WingScore Online — UI & End-to-End Flows', () => {
     fireEvent.change(screen.getByPlaceholderText('ELIMINAR'), { target: { value: 'ELIMINAR' } });
     expect(finalDelBtn).not.toBeDisabled();
   });
+
+  it('separates MatchHistoryPanel into Mi historial and Amigos sub-tabs', async () => {
+    const persisted = createInitialAppState();
+    persisted.localAccount = {
+      profileId: 'p-self',
+      displayName: 'Titular Uno',
+      avatarId: 'PLAYER_IMAGE_0',
+      ownerPublicKey: 'a'.repeat(64),
+      recoveryKey: 'b'.repeat(64),
+      isAdmin: false,
+      createdAt: 100,
+    };
+    persisted.groupConfig.inviteCode = 'TEST-9999';
+    persisted.profiles = {
+      'p-self': {
+        id: 'p-self',
+        displayName: 'Titular Uno',
+        normalizedName: 'titular uno',
+        avatarId: 'PLAYER_IMAGE_0',
+        status: 'claimed',
+        ownerPublicKey: 'a'.repeat(64),
+        createdByProfileId: 'p-self',
+        createdAt: 100,
+        updatedAt: 100,
+      },
+      'p-friend': {
+        id: 'p-friend',
+        displayName: 'Amigo Dos',
+        normalizedName: 'amigo dos',
+        avatarId: 'PLAYER_IMAGE_2',
+        status: 'claimed',
+        ownerPublicKey: 'c'.repeat(64),
+        createdByProfileId: 'p-self',
+        createdAt: 100,
+        updatedAt: 100,
+      },
+      'p-friend-guest': {
+        id: 'p-friend-guest',
+        displayName: 'Rival Ajeno',
+        normalizedName: 'rival ajeno',
+        avatarId: 'PLAYER_IMAGE_3',
+        status: 'unclaimed',
+        createdByProfileId: 'p-friend',
+        createdAt: 100,
+        updatedAt: 100,
+      },
+    };
+    persisted.matches = {
+      'm-mine': {
+        id: 'm-mine',
+        numberOfPlayers: 2,
+        startedAt: '2026-10-01T18:00:00',
+        durationMinutes: 45,
+        expansions: {
+          oceania: true,
+          americas: false,
+          duetMode: false,
+          flockMode: false,
+          endOfRoundType: 'MAJORITY_OF_TARGETED_ITEM',
+        },
+        participants: [
+          {
+            playerId: 'p-self',
+            feathers: 55,
+            bonusCards: 10,
+            roundGoals: 12,
+            eggs: 8,
+            foodOnCards: 2,
+            tuckedCards: 3,
+            nectar: 5,
+            hummingbirds: null,
+            duetTokens: null,
+            tieBreaker: 1,
+            total: 95,
+            placement: 1,
+          },
+          {
+            playerId: 'p-friend',
+            feathers: 40,
+            bonusCards: 5,
+            roundGoals: 8,
+            eggs: 6,
+            foodOnCards: 1,
+            tuckedCards: 2,
+            nectar: 2,
+            hummingbirds: null,
+            duetTokens: null,
+            tieBreaker: 0,
+            total: 64,
+            placement: 2,
+          },
+        ],
+        hostProfileId: 'p-self',
+        tieBreakerUsed: false,
+        source: 'live',
+        revision: 1,
+        createdAt: 100,
+        updatedAt: 100,
+      },
+      'm-friend-only': {
+        id: 'm-friend-only',
+        numberOfPlayers: 2,
+        startedAt: '2026-10-05T20:00:00',
+        durationMinutes: 50,
+        expansions: {
+          oceania: true,
+          americas: false,
+          duetMode: false,
+          flockMode: false,
+          endOfRoundType: 'MAJORITY_OF_TARGETED_ITEM',
+        },
+        participants: [
+          {
+            playerId: 'p-friend',
+            feathers: 48,
+            bonusCards: 8,
+            roundGoals: 10,
+            eggs: 7,
+            foodOnCards: 2,
+            tuckedCards: 4,
+            nectar: 5,
+            hummingbirds: null,
+            duetTokens: null,
+            tieBreaker: 1,
+            total: 84,
+            placement: 1,
+          },
+          {
+            playerId: 'p-friend-guest',
+            feathers: 42,
+            bonusCards: 5,
+            roundGoals: 6,
+            eggs: 4,
+            foodOnCards: 1,
+            tuckedCards: 1,
+            nectar: 2,
+            hummingbirds: null,
+            duetTokens: null,
+            tieBreaker: 0,
+            total: 61,
+            placement: 2,
+          },
+        ],
+        hostProfileId: 'p-friend',
+        tieBreakerUsed: false,
+        source: 'wingscore_db',
+        revision: 1,
+        createdAt: 200,
+        updatedAt: 200,
+      },
+    };
+    persisted.settings.myOwnedProfileIds = ['p-self', 'p-friend'];
+    persisted.settings.myVisibleProfileIds = ['p-self', 'p-friend'];
+    for (const [secId, def] of TUTORIAL_BY_SECTION.entries()) {
+      persisted.tutorialProgress[secId] = {
+        completedVersion: def.version,
+        seenStepIds: def.steps.map((s) => s.id),
+        updatedAt: 100,
+      };
+    }
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(persisted));
+
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /^Historial$/i }));
+
+    // Default tab is Mi historial (1): shows own 95 pts match, hides friend's 84 pts match with Rival Ajeno
+    expect(await screen.findByRole('button', { name: /Mi historial \(1\)/i })).toBeInTheDocument();
+    expect(screen.getByText(/95 pts/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Rival Ajeno/i)).not.toBeInTheDocument();
+
+    // Switching to Amigos (1) displays friend's recent match cleanly
+    fireEvent.click(screen.getByRole('button', { name: /Amigos \(1\)/i }));
+    expect(await screen.findByText(/84 pts/i)).toBeInTheDocument();
+    expect(screen.getByText(/Rival Ajeno/i)).toBeInTheDocument();
+    expect(screen.queryByText(/95 pts/i)).not.toBeInTheDocument();
+  });
 });

@@ -1,12 +1,12 @@
 {
-  "versionName": "1.0.10",
-  "versionCode": 11,
-  "apkUrl": "https://github.com/Blitzex/wingscore-online/releases/download/v1.0.10/WingScore-Online.apk",
-  "releaseNotes": "Separación estricta de perfiles propios vs desplegables por cada usuario del grupo, protección total de cuentas personales vinculadas y borrado de cuenta propia con doble confirmación en Zona peligrosa.",
+  "versionName": "1.0.11",
+  "versionCode": 12,
+  "apkUrl": "https://github.com/Blitzex/wingscore-online/releases/download/v1.0.11/WingScore-Online.apk",
+  "releaseNotes": "Historial dividido en Mi historial y últimas partidas de amigos, y descarga e instalación de actualizaciones directamente dentro de la app como en TradeSync PG.",
   "highlights": [
-    "Inicio 100 % limpio (migración v4): corrige el filtrado para mostrar solo tus propios perfiles sin mezclar jugadores de backups ajenos",
-    "Ajustes en desplegables separados por usuario: «Mis perfiles ocultos» aparte de los desplegables «Perfiles de ...» de cada miembro del grupo",
-    "Protección estricta de cuentas: nadie puede borrar la cuenta personal de otra persona; eliminar tu propia cuenta requiere Zona peligrosa + 2 pasos + escribir ELIMINAR"
+    "Historial separado en dos pestañas: «Mi historial» (solo tus partidas y perfiles propios) y «Amigos» para consultar las últimas partidas de tus amigos con filtro rápido",
+    "Descarga directa dentro de la app (Android): restaurado el instalador in-app con barra de progreso idéntico al de TradeSync PG (sin salir al navegador)",
+    "Tutoriales delta actualizados en Historial y Ajustes"
   ],
-  "publishedAt": "2026-12-17T00:55:00Z"
+  "publishedAt": "2026-12-17T01:35:00Z"
 }

@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Zero dangerous/dropper permissions: updates open official GitHub HTTPS release in browser -->
+    <!-- Scoped strictly to sideload distribution; excluded automatically from playStore flavor (parity with TradeSync PG) -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <application>
         <service
             android:name=".UpdateCheckWorker"

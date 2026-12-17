@@ -1407,6 +1407,7 @@ export const App: React.FC = () => {
               matches={visibleMatchesList}
               profiles={activeProfilesMap}
               currentProfileId={state.localAccount.profileId}
+              myOwnedProfileIds={effectiveMyOwnedProfileIds}
               isAdmin={state.localAccount.isAdmin}
               onEditMatch={handleEditSavedMatch}
               onDeleteMatch={handleDeleteSavedMatch}

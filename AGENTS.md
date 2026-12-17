@@ -66,12 +66,11 @@ Before every APK build, verify:
 - For every future release after `v1.0.0`, before compiling the APK, explicitly ask the developer (`Blitzex`) which new features should be enabled for all users and which should stay behind Developer/Admin Mode Feature Flags for staging tests.
 
 ## 12. Platform Targets & Distribution Channels
-- **Android APK (`sideload`)** is the primary compilation target (background update notifications via `UpdateCheckWorker` + `UpdateAlarmReceiver` checking `dist-apk/version.json` → GitHub Releases, opening the verified HTTPS release link in Android's native browser).
-- **Play Store (`playStore` flavor)** and **iOS (`@capacitor/ios` / Safari PWA)** readiness: keep platform-specific native code isolated behind clean service wrappers (`Capacitor.getPlatform()`) so Android remains 100% intact and iOS can be compiled cleanly later with zero domain rewrites.
+- **Android APK (`sideload`)** is the primary compilation target (background update notifications via `UpdateCheckWorker` + `UpdateAlarmReceiver` checking `dist-apk/version.json` → GitHub Releases, plus TradeSync PG-parity in-app APK download & install via `ApkUpdaterPlugin` + `FileProvider` scoped strictly to `cache/updates/`).
+- **Play Store (`playStore` flavor)** and **iOS (`@capacitor/ios` / Safari PWA)** readiness: keep platform-specific native code isolated behind clean service wrappers (`Capacitor.getPlatform()`) and keep `REQUEST_INSTALL_PACKAGES` strictly scoped to the `sideload` flavor so `playStore` stays clean and iOS compiles cleanly with zero domain rewrites.
 
-## 13. Play Protect Hardening & Build Environment (Locked Since v1.0.5 — DO NOT REGRESS)
-The following changes were audited and shipped across `v1.0.3`–`v1.0.5` to eliminate Google Play Protect false positives and **must never be undone**:
-1. **Minimal Android Permissions ONLY:** The compiled APK must declare **only** `android.permission.INTERNET` and `android.permission.POST_NOTIFICATIONS` (plus AndroidX's auto-generated `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`). **NEVER re-add `REQUEST_INSTALL_PACKAGES`, `FileProvider`, `file_paths.xml`, `ACTION_MANAGE_UNKNOWN_APP_SOURCES`, `application/vnd.android.package-archive`, or in-app APK binary downloading** — in a WebView app with a personal Release certificate, those APIs trigger Play Protect's dropper classifier.
+## 13. Build Environment & Security Hardening (Updated v1.0.11 per Blitzex directive)
+1. **In-App Sideload Updater Parity with TradeSync PG:** `ApkUpdaterPlugin.java` uses TradeSync PG's exact `downloadAndInstall` flow (`REQUEST_INSTALL_PACKAGES` scoped strictly to `src/sideload/AndroidManifest.xml`, `FileProvider` scoped strictly to `cache/updates/` via `res/xml/file_paths.xml`, HTTPS GitHub host whitelist, ZIP magic-byte + `packageName` verification, and automatic `cache/updates/` cleanup). `playStore` flavor excludes `REQUEST_INSTALL_PACKAGES` and disables `ENABLE_SIDELOAD_UPDATER`.
 2. **Zero Executable/Encrypted Blobs Inside APK `assets/`:**
    - **Never** bundle `sql-wasm.wasm` inside `public/` or `assets/` (loaded on-demand from jsDelivr HTTPS in `wingscoreDbImporterEngine.ts` only when importing a `.db` file).
    - **Never** bundle `group-seed.json` or any `.enc` file inside `public/` or `assets/` (`groupSeedService.ts` fetches `dist-apk/group-seed.json` over HTTPS from GitHub raw only when needed).

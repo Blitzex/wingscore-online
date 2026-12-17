@@ -7,28 +7,51 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
+import androidx.core.content.FileProvider;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Play-Protect-safe updater companion plugin:
- * - Reads installed app version & background check diagnostics.
- * - Cleans any leftover cache/updates files from older releases.
- * - Opens verified official GitHub HTTPS release links in Android's native browser
- *   (zero REQUEST_INSTALL_PACKAGES, zero FileProvider, zero in-app APK binary dropping).
+ * In-app APK updater plugin (1-to-1 parity with TradeSync PG):
+ * - Reads installed app version & background update diagnostics.
+ * - Downloads verified HTTPS GitHub Release APKs into internal cache/updates/ with progress events.
+ * - Verifies ZIP/APK magic bytes and matching packageName before launching Android's installer via FileProvider.
  */
 @CapacitorPlugin(name = "ApkUpdater")
 public class ApkUpdaterPlugin extends Plugin {
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final AtomicBoolean downloading = new AtomicBoolean(false);
+
+    public static boolean isTrustedUpdateHost(String urlStr) {
+        if (urlStr == null) return false;
+        String trimmed = urlStr.trim();
+        if (!trimmed.toLowerCase(Locale.ROOT).startsWith("https://")) return false;
+        try {
+            URL url = new URL(trimmed);
+            String host = url.getHost() != null ? url.getHost().toLowerCase(Locale.ROOT) : "";
+            return host.equals("github.com")
+                || host.equals("raw.githubusercontent.com")
+                || host.equals("objects.githubusercontent.com")
+                || host.equals("release-assets.githubusercontent.com")
+                || host.endsWith(".githubusercontent.com");
+        } catch (Exception e) {
+            return false;
+        }
+    }
 
     public static void cleanUpdateCache(Context ctx) {
         if (ctx == null) return;
@@ -51,24 +74,6 @@ public class ApkUpdaterPlugin extends Plugin {
         return removed;
     }
 
-    public static boolean isTrustedUpdateHost(String urlStr) {
-        if (urlStr == null) return false;
-        String trimmed = urlStr.trim();
-        if (!trimmed.toLowerCase(Locale.ROOT).startsWith("https://")) return false;
-        try {
-            String host = new URL(trimmed).getHost();
-            if (host == null) return false;
-            String h = host.toLowerCase(Locale.ROOT);
-            return h.equals("github.com")
-                || h.equals("raw.githubusercontent.com")
-                || h.equals("objects.githubusercontent.com")
-                || h.equals("release-assets.githubusercontent.com")
-                || h.endsWith(".githubusercontent.com");
-        } catch (Exception ignored) {
-            return false;
-        }
-    }
-
     @PluginMethod
     public void getAppVersion(PluginCall call) {
         try {
@@ -87,6 +92,30 @@ public class ApkUpdaterPlugin extends Plugin {
         } catch (Exception e) {
             call.reject("No se pudo obtener la versión de la app: " + e.getMessage());
         }
+    }
+
+    @PluginMethod
+    public void canRequestPackageInstalls(PluginCall call) {
+        boolean allowed = true;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            allowed = getContext().getPackageManager().canRequestPackageInstalls();
+        }
+        JSObject ret = new JSObject();
+        ret.put("allowed", allowed);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void openInstallPermissionSettings(PluginCall call) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Intent intent = new Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:" + getContext().getPackageName())
+            );
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(intent);
+        }
+        call.resolve();
     }
 
     @PluginMethod
@@ -139,6 +168,182 @@ public class ApkUpdaterPlugin extends Plugin {
                 call.resolve(diagnosticsToJs(d));
             } catch (Exception e) {
                 call.reject("Error al ejecutar el chequeo en segundo plano: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void downloadAndInstall(PluginCall call) {
+        if (!BuildConfig.ENABLE_SIDELOAD_UPDATER) {
+            call.reject("Las descargas externas están deshabilitadas en este canal.");
+            return;
+        }
+        String apkUrl = call.getString("apkUrl");
+        String fileName = call.getString("fileName", "WingScore-Online-update.apk");
+
+        if (apkUrl == null || apkUrl.trim().isEmpty()) {
+            call.reject("URL del APK vacía.");
+            return;
+        }
+        final String cleanUrl = apkUrl.trim();
+        if (!isTrustedUpdateHost(cleanUrl)) {
+            call.reject("Solo se permiten actualizaciones HTTPS desde los servidores oficiales de GitHub.");
+            return;
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+            && !getContext().getPackageManager().canRequestPackageInstalls()) {
+            Intent permIntent = new Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:" + getContext().getPackageName())
+            );
+            permIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(permIntent);
+
+            JSObject res = new JSObject();
+            res.put("status", "permission_required");
+            res.put("message", "Activa 'Permitir desde esta fuente' en Android y vuelve a pulsar Actualizar.");
+            call.resolve(res);
+            return;
+        }
+
+        if (!downloading.compareAndSet(false, true)) {
+            call.reject("Ya hay una descarga de actualización en curso.");
+            return;
+        }
+
+        executor.execute(() -> {
+            HttpURLConnection conn = null;
+            try {
+                cleanUpdateCache(getContext());
+                File updatesDir = new File(getContext().getCacheDir(), "updates");
+                if (!updatesDir.exists() && !updatesDir.mkdirs()) {
+                    call.reject("No se pudo crear la carpeta temporal de actualización.");
+                    return;
+                }
+                String safeName = fileName.replaceAll("[^a-zA-Z0-9._-]", "_");
+                if (!safeName.endsWith(".apk")) safeName = safeName + ".apk";
+                File apkFile = new File(updatesDir, safeName);
+
+                // Follow up to 6 HTTPS redirects strictly within trusted GitHub hosts
+                String currentUrl = cleanUrl;
+                int redirects = 0;
+                while (redirects < 6) {
+                    if (!isTrustedUpdateHost(currentUrl)) {
+                        call.reject("Redirección bloqueada hacia un dominio no autorizado.");
+                        return;
+                    }
+                    URL url = new URL(currentUrl);
+                    conn = (HttpURLConnection) url.openConnection();
+                    conn.setInstanceFollowRedirects(false);
+                    conn.setConnectTimeout(15000);
+                    conn.setReadTimeout(30000);
+                    conn.setRequestProperty("User-Agent", "WingScore-Online-Android");
+                    int code = conn.getResponseCode();
+                    if (code == HttpURLConnection.HTTP_MOVED_TEMP
+                        || code == HttpURLConnection.HTTP_MOVED_PERM
+                        || code == HttpURLConnection.HTTP_SEE_OTHER
+                        || code == 307
+                        || code == 308) {
+                        String location = conn.getHeaderField("Location");
+                        conn.disconnect();
+                        if (location == null || location.isEmpty()) {
+                            call.reject("Redirección inválida al descargar la APK.");
+                            return;
+                        }
+                        currentUrl = new URL(url, location).toString();
+                        redirects++;
+                    } else {
+                        break;
+                    }
+                }
+
+                int statusCode = conn.getResponseCode();
+                if (statusCode < 200 || statusCode >= 300) {
+                    call.reject("Error HTTP " + statusCode + " al descargar la APK.");
+                    return;
+                }
+
+                long totalBytes = conn.getContentLengthLong();
+                long downloaded = 0;
+                int lastReportedPercent = -1;
+
+                try (InputStream in = conn.getInputStream();
+                     FileOutputStream out = new FileOutputStream(apkFile)) {
+                    byte[] buffer = new byte[16384];
+                    int bytesRead;
+                    while ((bytesRead = in.read(buffer)) != -1) {
+                        out.write(buffer, 0, bytesRead);
+                        downloaded += bytesRead;
+                        if (totalBytes > 0) {
+                            int pct = (int) ((downloaded * 100L) / totalBytes);
+                            if (pct != lastReportedPercent && (pct % 5 == 0 || pct == 100)) {
+                                lastReportedPercent = pct;
+                                JSObject prog = new JSObject();
+                                prog.put("percent", pct);
+                                prog.put("downloadedBytes", downloaded);
+                                prog.put("totalBytes", totalBytes);
+                                notifyListeners("downloadProgress", prog);
+                            }
+                        }
+                    }
+                    out.flush();
+                }
+
+                // Verify APK is actually a valid ZIP/APK archive (magic bytes PK\x03\x04)
+                if (apkFile.length() < 10240) {
+                    //noinspection ResultOfMethodCallIgnored
+                    apkFile.delete();
+                    call.reject("El archivo descargado es demasiado pequeño o no es una APK válida.");
+                    return;
+                }
+                byte[] header = new byte[4];
+                try (FileInputStream fis = new FileInputStream(apkFile)) {
+                    if (fis.read(header) != 4
+                        || header[0] != 0x50
+                        || header[1] != 0x4B
+                        || header[2] != 0x03
+                        || header[3] != 0x04) {
+                        //noinspection ResultOfMethodCallIgnored
+                        apkFile.delete();
+                        call.reject("El enlace no devolvió una APK válida (puede ser una página HTML o enlace privado).");
+                        return;
+                    }
+                }
+
+                // Verify downloaded APK packageName matches this exact application
+                PackageInfo archiveInfo = getContext()
+                    .getPackageManager()
+                    .getPackageArchiveInfo(apkFile.getAbsolutePath(), 0);
+                if (archiveInfo == null
+                    || archiveInfo.packageName == null
+                    || !archiveInfo.packageName.equals(getContext().getPackageName())) {
+                    //noinspection ResultOfMethodCallIgnored
+                    apkFile.delete();
+                    call.reject("La APK descargada no corresponde al identificador oficial de WingScore Online.");
+                    return;
+                }
+
+                Uri contentUri = FileProvider.getUriForFile(
+                    getContext(),
+                    getContext().getPackageName() + ".fileprovider",
+                    apkFile
+                );
+
+                Intent installIntent = new Intent(Intent.ACTION_VIEW);
+                installIntent.setDataAndType(contentUri, "application/vnd.android.package-archive");
+                installIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(installIntent);
+
+                JSObject res = new JSObject();
+                res.put("status", "installer_launched");
+                res.put("bytes", downloaded);
+                call.resolve(res);
+            } catch (Exception e) {
+                call.reject("Error al descargar o instalar la APK: " + e.getMessage());
+            } finally {
+                downloading.set(false);
+                if (conn != null) conn.disconnect();
             }
         });
     }

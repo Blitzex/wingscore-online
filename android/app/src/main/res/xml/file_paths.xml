@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Scoped strictly to internal cache/updates/ (1-to-1 parity with TradeSync PG) -->
+    <cache-path name="apk_updates" path="updates/" />
+</paths>

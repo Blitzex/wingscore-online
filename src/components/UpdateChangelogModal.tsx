@@ -140,11 +140,11 @@ export const UpdateChangelogModal: React.FC<UpdateChangelogModalProps> = ({
               >
                 <Download className="w-4 h-4" />
                 {isDownloading
-                  ? 'Abriendo descarga...'
-                  : `Descargar actualización v${remoteUpdate.versionName}`}
+                  ? `Descargando v${remoteUpdate.versionName}...`
+                  : `Actualizar a v${remoteUpdate.versionName}`}
               </button>
               <p className="text-[10px] text-center text-[var(--ws-text-muted)]">
-                Se descarga desde el enlace oficial HTTPS en tu navegador · toca el archivo para actualizar
+                Se descarga e instala directamente dentro de la app · tus partidas se conservan intactas
               </p>
             </div>
           ) : (

@@ -4,6 +4,10 @@ Aplicación móvil Android (Capacitor + React + TypeScript + Java) y PWA instala
 
 ## Novedades
 
+### v1.0.11 (Historial por cuenta + últimas partidas de amigos y descarga in-app como TradeSync PG)
+- **Historial dividido en 2 apartados:** «Mi historial» muestra únicamente tus partidas y las de tus perfiles propios, y la pestaña «Amigos» reúne aparte las últimas partidas jugadas por tus amigos del grupo (ordenadas por fecha más reciente y con filtro rápido por amigo).
+- **Actualizaciones directas dentro de la app (Android):** restaurada la descarga e instalación in-app con barra de progreso idéntica a **TradeSync PG** (`FileProvider` acotado a `cache/updates/` y `REQUEST_INSTALL_PACKAGES` limitado al *flavor* `sideload`, fuera de `playStore`).
+
 ### v1.0.10 (Desplegables por usuario, propiedad de perfiles y protección total de cuentas)
 - **Separación estricta por propietario (`schemaVersion: 4`):** cada perfil registra quién lo creó o importó (`createdByProfileId`), evitando que perfiles de backups de otros miembros se cuelen en tu Inicio aunque hayas coincidido en una partida importada por ellos.
 - **Ajustes organizados por desplegables:** «Mis perfiles ocultos» queda estrictamente separado de los perfiles de otras personas, agrupados en desplegables independientes por dueño («Perfiles de ...»), todos plegados por defecto.

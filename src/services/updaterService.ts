@@ -1,4 +1,4 @@
-import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { APP_INFO } from '../config/appInfo';
 
 export interface AppVersionInfo {
@@ -35,10 +35,20 @@ export interface BackgroundUpdaterStatus {
 
 interface ApkUpdaterNativePlugin {
   getAppVersion(): Promise<AppVersionInfo>;
+  canRequestPackageInstalls(): Promise<{ allowed: boolean }>;
+  openInstallPermissionSettings(): Promise<void>;
   openAppBatterySettings(): Promise<void>;
   getBackgroundUpdaterStatus(): Promise<BackgroundUpdaterStatus>;
   runBackgroundCheckNow(): Promise<BackgroundUpdaterStatus>;
+  downloadAndInstall(options: {
+    apkUrl: string;
+    fileName?: string;
+  }): Promise<{ status: 'installer_launched' | 'permission_required'; message?: string; bytes?: number }>;
   openReleaseUrl(options: { url: string }): Promise<{ status: 'browser_opened' }>;
+  addListener(
+    eventName: 'downloadProgress',
+    listenerFunc: (event: DownloadProgressEvent) => void
+  ): Promise<PluginListenerHandle>;
 }
 
 const ApkUpdaterNative = registerPlugin<ApkUpdaterNativePlugin>('ApkUpdater');
@@ -273,7 +283,7 @@ export async function checkForAppUpdate(
 
 export async function downloadAndInstallApk(
   apkUrl: string,
-  _onProgress?: (event: DownloadProgressEvent) => void
+  onProgress?: (event: DownloadProgressEvent) => void
 ): Promise<{ ok: boolean; status?: string; message: string }> {
   if (isIOSPlatform()) {
     return {
@@ -292,13 +302,31 @@ export async function downloadAndInstallApk(
       message: 'Descarga oficial iniciada en el navegador. Toca el archivo descargado para actualizar.',
     };
   }
+
+  let listener: PluginListenerHandle | null = null;
   try {
-    const result = await ApkUpdaterNative.openReleaseUrl({ url: apkUrl });
+    if (onProgress) {
+      listener = await ApkUpdaterNative.addListener('downloadProgress', (ev) => {
+        onProgress(ev);
+      });
+    }
+    const result = await ApkUpdaterNative.downloadAndInstall({
+      apkUrl,
+      fileName: 'WingScore-Online-update.apk',
+    });
+    if (result.status === 'permission_required') {
+      return {
+        ok: true,
+        status: 'permission_required',
+        message:
+          result.message ||
+          "Activa 'Permitir desde esta fuente' en Android y vuelve a pulsar Actualizar.",
+      };
+    }
     return {
       ok: true,
       status: result.status,
-      message:
-        'Descarga oficial abierta en tu navegador. Toca la APK descargada para actualizar sin perder tus partidas.',
+      message: 'Actualización descargada. Confirma la instalación en Android para actualizar.',
     };
   } catch (err) {
     return {
@@ -306,7 +334,11 @@ export async function downloadAndInstallApk(
       message:
         err instanceof Error
           ? err.message
-          : 'No se pudo abrir el enlace oficial de actualización.',
+          : 'No se pudo descargar o instalar la actualización.',
     };
+  } finally {
+    if (listener) {
+      await listener.remove().catch(() => {});
+    }
   }
 }

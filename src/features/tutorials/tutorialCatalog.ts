@@ -141,14 +141,20 @@ export const SECTION_TUTORIALS: readonly SectionTutorialDef[] = [
   {
     sectionId: 'history',
     title: 'Historial de Partidas',
-    subtitle: 'Consulta, filtros, corrección y borrado seguro',
-    version: '1.0.7',
+    subtitle: 'Mi historial, últimas partidas de amigos, corrección y borrado seguro',
+    version: '1.0.11',
     steps: [
       {
         id: 'history-browse',
         sinceVersion: '1.0.0',
         title: 'Detalle completo y edición propagada',
         body: 'Toca cualquier partida para ver su desglose completo por categoría y expansiones. Si fuiste el anfitrión, puedes corregir cualquier error tras guardarla y la corrección se sincronizará con todos los participantes.',
+      },
+      {
+        id: 'history-my-vs-friends',
+        sinceVersion: '1.0.11',
+        title: 'Tu historial separado de las partidas de amigos',
+        body: 'En «Mi historial» ves solo tus partidas y las de tus perfiles propios. En la pestaña «Amigos» tienes un apartado dedicado para consultar las últimas partidas jugadas por tus amigos del grupo (con filtro rápido por amigo).',
       },
       {
         id: 'history-delete-match',
@@ -188,7 +194,7 @@ export const SECTION_TUTORIALS: readonly SectionTutorialDef[] = [
     sectionId: 'settings',
     title: 'Ajustes, Respaldo y Administración',
     subtitle: 'Temas, perfiles por usuario, protección de cuentas, copia JSON y actualizaciones',
-    version: '1.0.10',
+    version: '1.0.11',
     steps: [
       {
         id: 'settings-themes-backup',
@@ -198,10 +204,10 @@ export const SECTION_TUTORIALS: readonly SectionTutorialDef[] = [
       },
       {
         id: 'settings-ota-updates',
-        sinceVersion: '1.0.5',
+        sinceVersion: '1.0.11',
         platform: 'android',
-        title: 'Avisos automáticos y descarga segura',
-        body: 'En Android, la app sigue avisando en segundo plano cuando hay una nueva versión. Al pulsar «Descargar actualización» se abre el enlace oficial HTTPS en tu navegador para actualizar sin pedir permisos de instalación a la app.',
+        title: 'Avisos automáticos y descarga directa en la app',
+        body: 'En Android, la app te avisa en segundo plano cuando sale una versión nueva y descarga e instala la actualización directamente desde dentro de la app con barra de progreso (como en TradeSync PG).',
       },
       {
         id: 'settings-ios-pwa',
