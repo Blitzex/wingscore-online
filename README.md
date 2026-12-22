@@ -4,6 +4,11 @@ Aplicación móvil Android (Capacitor + React + TypeScript + Java) y PWA instala
 
 ## Novedades
 
+### v1.0.12 (24 nuevos iconos reales de aves y cambio rápido de avatar)
+- **24 nuevas fotografías reales de aves (57 en total):** incorporadas 24 especies distintas verificadas (búho real, abubilla, abejaruco europeo, pavo real, cucaburra, cacatúa galah, carraca lila, picozapato, halcón peregrino, cisne negro, grulla de Manchuria, ibis escarlata, espátula rosada, águila pescadora, ratona australiana azul, herrerillo común, ampelis europeo, garza azulada, piquero patiazul, casuario, cálao bicorne, cuervo grande, colorín sietecolores y faisán dorado), todas reales y sin IA.
+- **Cambio rápido de avatar en 1 toque:** toca tu propio avatar en la esquina superior izquierda desde cualquier pantalla para abrir el selector rápido con pestañas **«Nuevas (24)»** y **«Todas (57)»** y sincronizar el cambio al instante con el grupo.
+- **Aviso tutorial *delta*:** notificación contextual al entrar al menú principal informando de los nuevos iconos disponibles y de cómo cambiar el tuyo.
+
 ### v1.0.11 (Historial por cuenta + últimas partidas de amigos y descarga in-app como TradeSync PG)
 - **Historial dividido en 2 apartados:** «Mi historial» muestra únicamente tus partidas y las de tus perfiles propios, y la pestaña «Amigos» reúne aparte las últimas partidas jugadas por tus amigos del grupo (ordenadas por fecha más reciente y con filtro rápido por amigo).
 - **Actualizaciones directas dentro de la app (Android):** restaurada la descarga e instalación in-app con barra de progreso idéntica a **TradeSync PG** (`FileProvider` acotado a `cache/updates/` y `REQUEST_INSTALL_PACKAGES` limitado al *flavor* `sideload`, fuera de `playStore`).

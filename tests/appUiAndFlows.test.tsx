@@ -11,6 +11,7 @@ import {
   resolveTutorialForSection,
 } from '../src/features/tutorials/tutorialEngine';
 import { TUTORIAL_BY_SECTION } from '../src/features/tutorials/tutorialCatalog';
+import { BIRD_AVATARS } from '../src/data/birdAvatars';
 import { mergeIncomingMatch } from '../src/services/backend/RelayBackendProvider';
 import { buildWingScoreOnlineJsonBackup } from '../src/engine/jsonBackupEngine';
 
@@ -212,7 +213,11 @@ describe('WingScore Online — UI & End-to-End Flows', () => {
     };
     const delta = resolveTutorialForSection('home', legacyProgress);
     expect(delta?.mode).toBe('delta');
-    expect(delta?.steps.map((s) => s.id)).toEqual(['home-hide-profiles', 'home-share-app']);
+    expect(delta?.steps.map((s) => s.id)).toEqual([
+      'home-hide-profiles',
+      'home-share-app',
+      'home-new-bird-avatars',
+    ]);
 
     const completed = markTutorialCompleted(legacyProgress, homeDef);
     expect(resolveTutorialForSection('home', completed)).toBeNull();
@@ -761,5 +766,14 @@ describe('WingScore Online — UI & End-to-End Flows', () => {
     expect(await screen.findByText(/84 pts/i)).toBeInTheDocument();
     expect(screen.getByText(/Rival Ajeno/i)).toBeInTheDocument();
     expect(screen.queryByText(/95 pts/i)).not.toBeInTheDocument();
+
+    // Quick avatar picker from header shows all 24 new real birds and saves immediately
+    expect(BIRD_AVATARS).toHaveLength(57);
+    fireEvent.click(screen.getByRole('button', { name: /Cambiar mi avatar/i }));
+    expect(await screen.findByRole('button', { name: /Nuevas \(24\)/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Todas \(57\)/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Búho real/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Guardar avatar/i }));
+    expect(await screen.findByText(/Avatar actualizado y sincronizado con el grupo/i)).toBeInTheDocument();
   });
 });

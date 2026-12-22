@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useStat
 import {
   History,
   Home,
+  Pencil,
   Radio,
   Settings,
   Share2,
@@ -55,6 +56,7 @@ import {
 } from './services/updaterService';
 import { UpdateChangelogModal } from './components/UpdateChangelogModal';
 import { ShareAppModal } from './components/ShareAppModal';
+import { QuickAvatarPickerModal } from './components/QuickAvatarPickerModal';
 import {
   markTutorialCompleted,
   resolveTutorialForSection,
@@ -111,6 +113,7 @@ export const App: React.FC = () => {
   const [showImportModal, setShowImportModal] = useState(false);
   const [showAdminModal, setShowAdminModal] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
+  const [showQuickAvatarModal, setShowQuickAvatarModal] = useState(false);
   const [activeTutorial, setActiveTutorial] = useState<ActiveTutorialResolution | null>(null);
   const [connState, setConnState] = useState<SyncConnectionState>('offline');
   const [connMsg, setConnMsg] = useState('Sincronizando...');
@@ -435,6 +438,10 @@ export const App: React.FC = () => {
         setShowShareModal(false);
         return true;
       }
+      if (showQuickAvatarModal) {
+        setShowQuickAvatarModal(false);
+        return true;
+      }
       if (showImportModal) {
         setShowImportModal(false);
         return true;
@@ -467,6 +474,7 @@ export const App: React.FC = () => {
     showImportModal,
     showAdminModal,
     showShareModal,
+    showQuickAvatarModal,
     showNewMatchSetup,
     activeLiveMatchId,
     activeTab,
@@ -1301,12 +1309,23 @@ export const App: React.FC = () => {
       {/* Header */}
       <header className="ws-header pt-safe sticky top-0 z-30 shadow-md">
         <div className="max-w-2xl mx-auto px-4 py-3 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <BirdAvatar
-              avatarId={state.localAccount.avatarId}
-              alt={state.localAccount.displayName}
-              size="sm"
-            />
+          <button
+            type="button"
+            onClick={() => setShowQuickAvatarModal(true)}
+            aria-label="Cambiar mi avatar"
+            title="Toca para cambiar tu icono de ave"
+            className="flex items-center gap-2.5 min-w-0 text-left group rounded-xl pr-1.5 -ml-1 pl-1 py-0.5 hover:bg-white/10 transition"
+          >
+            <div className="relative shrink-0">
+              <BirdAvatar
+                avatarId={state.localAccount.avatarId}
+                alt={state.localAccount.displayName}
+                size="sm"
+              />
+              <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-[#1a1816] text-white border border-white/40 flex items-center justify-center shadow">
+                <Pencil className="w-2.5 h-2.5" />
+              </span>
+            </div>
             <div className="min-w-0">
               <div className="text-sm font-black leading-tight truncate">
                 {ES_STRINGS.app.name}
@@ -1325,7 +1344,7 @@ export const App: React.FC = () => {
                 )}
               </div>
             </div>
-          </div>
+          </button>
 
           <div className="flex items-center gap-1.5 shrink-0">
             <button
@@ -1589,6 +1608,17 @@ export const App: React.FC = () => {
         inviteCode={state.groupConfig.inviteCode}
         onToast={showToast}
         onClose={() => setShowShareModal(false)}
+      />
+
+      <QuickAvatarPickerModal
+        open={showQuickAvatarModal}
+        displayName={state.localAccount.displayName}
+        currentAvatarId={state.localAccount.avatarId}
+        onSaveAvatar={(nextAvatarId) => {
+          handleUpdateAccountIdentity(state.localAccount!.displayName, nextAvatarId);
+          showToast('Avatar actualizado y sincronizado con el grupo.');
+        }}
+        onClose={() => setShowQuickAvatarModal(false)}
       />
 
       <UpdateChangelogModal

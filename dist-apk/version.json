@@ -1,12 +1,12 @@
 {
-  "versionName": "1.0.11",
-  "versionCode": 12,
-  "apkUrl": "https://github.com/Blitzex/wingscore-online/releases/download/v1.0.11/WingScore-Online.apk",
-  "releaseNotes": "Historial dividido en Mi historial y últimas partidas de amigos, y descarga e instalación de actualizaciones directamente dentro de la app como en TradeSync PG.",
+  "versionName": "1.0.12",
+  "versionCode": 13,
+  "apkUrl": "https://github.com/Blitzex/wingscore-online/releases/download/v1.0.12/WingScore-Online.apk",
+  "releaseNotes": "24 nuevos iconos reales de aves distintas (57 en total), selector rápido de avatar tocando tu foto en la barra superior y aviso delta en el menú principal.",
   "highlights": [
-    "Historial separado en dos pestañas: «Mi historial» (solo tus partidas y perfiles propios) y «Amigos» para consultar las últimas partidas de tus amigos con filtro rápido",
-    "Descarga directa dentro de la app (Android): restaurado el instalador in-app con barra de progreso idéntico al de TradeSync PG (sin salir al navegador)",
-    "Tutoriales delta actualizados en Historial y Ajustes"
+    "24 nuevas fotografías reales de aves distintas (57 en total: búho real, abubilla, abejaruco, pavo real, cucaburra, picozapato, carraca lila, halcón peregrino, cuervo grande y más)",
+    "Cambio rápido de avatar en 1 toque: pulsa tu propia foto arriba a la izquierda desde cualquier pantalla (con pestaña «Nuevas (24)» y «Todas (57)»)",
+    "Aviso tutorial delta en el menú principal anunciando los nuevos iconos de perfil"
   ],
-  "publishedAt": "2026-12-17T01:35:00Z"
+  "publishedAt": "2026-12-23T00:35:00Z"
 }

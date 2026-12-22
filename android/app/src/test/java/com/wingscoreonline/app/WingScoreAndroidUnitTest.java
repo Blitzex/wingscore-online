@@ -40,8 +40,8 @@ public class WingScoreAndroidUnitTest {
 
     @Test
     public void buildConfig_definesExpectedVersionMetadata() {
-        assertEquals("1.0.11", BuildConfig.VERSION_NAME);
-        assertEquals(12, BuildConfig.VERSION_CODE);
+        assertEquals("1.0.12", BuildConfig.VERSION_NAME);
+        assertEquals(13, BuildConfig.VERSION_CODE);
     }
 
     @Test

@@ -34,8 +34,8 @@ export const SECTION_TUTORIALS: readonly SectionTutorialDef[] = [
   {
     sectionId: 'home',
     title: 'Inicio y Perfiles del Grupo',
-    subtitle: 'Tus perfiles visibles, cuentas vinculadas y partidas en vivo',
-    version: '1.0.10',
+    subtitle: 'Tus perfiles visibles, nuevos avatares de aves y partidas en vivo',
+    version: '1.0.12',
     steps: [
       {
         id: 'home-global-base',
@@ -67,6 +67,13 @@ export const SECTION_TUTORIALS: readonly SectionTutorialDef[] = [
         sinceVersion: '1.0.8',
         title: 'Compartir la app con amigos',
         body: 'Pulsa el botón de compartir arriba a la derecha para enviar o copiar en un toque los enlaces oficiales de WingScore Online para Android e iPhone (con opción de incluir el código privado del grupo).',
+      },
+      {
+        id: 'home-new-bird-avatars',
+        sinceVersion: '1.0.12',
+        title: '¡24 nuevos iconos reales de aves disponibles!',
+        body: 'Ya tienes 24 fotografías reales nuevas de aves distintas para tu perfil (57 en total: búho real, abubilla, abejaruco, pavo real, cucaburra, picozapato, carraca lila, halcón peregrino, cuervo grande y más). Toca tu propio avatar arriba a la izquierda en cualquier momento para cambiar el tuyo al instante.',
+        highlightTip: 'Dentro del selector rápido puedes usar la pestaña «Nuevas (24)» para ver primero todas las aves recién añadidas.',
       },
     ],
   },
